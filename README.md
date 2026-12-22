@@ -95,7 +95,12 @@ TEST_DATABASE_URL=<PG连接串> DATABASE_URL=<PG连接串> RUN_INTEGRATION=1 \
   - **六指标记分卡**（`quality/metrics.py`）：SPEC 1.2.3 全部达标（引用准确率 1.0、风险召回 1.0、事实一致性 1.0、幻觉率 0、高风险漏判 0、未终审交付率 0）
   - 过程中修复：法域适用性校验（专法用错类别拦截「张冠李戴」攻击）、测试清库误删知识库/运行历史
 - [ ] 阶段四：前端工作台 & 第三方集成
-- [ ] 阶段五：可观测 & 运维 & 故障体系
+- [x] 阶段五：可观测 & 运维 & 故障体系——已完成（2026-12-22）：
+  - 业务指标埋点（`backend/app/metrics.py`）：HTTP QPS/延迟、Agent 执行次数/耗时/熔断、门禁通过率、队列深度、模型成本（按档位）、单案成本、管道结局
+  - Prometheus：抓取 zjl-api（up）+ postgres-exporter（up），分级告警 **14 条**（P0×2 / P1×7 / P2×5，含队列堆积/Agent 失败率/熔断/门禁通过率/成本燃烧率）
+  - Grafana 自动装配（`infra/grafana/`）：数据源 + 12 面板监控大屏（QPS/错误率/队列/成本/Agent 耗时/门禁/熔断）
+  - 运维 SOP（`ops/SOP.md`）：故障分级响应（P0/P1/P2 时限与动作）、备份恢复演练（RTO 1h/RPO 24h）、变更审批流程、日常巡检清单
+  - 全链路 Trace：trace_id 贯穿 请求日志 → 审计 → LangGraph checkpoint（structlog JSON）
 - [ ] 阶段六：灰度验收 & 合规落地
 
 > 说明：模型层当前为 Mock 模式（未配置 LLM 端点），Agent 的 LLM 调用解析失败时按 SPEC 1.4.2 失败安全机制自动降级人工——这是预期行为；配置 `LLM_API_BASE`/`LLM_API_KEY` 后全链路自动化生效。
