@@ -165,9 +165,14 @@ export function Pay() {
     e.preventDefault(); setMsg('')
     try {
       const r = await api.post<any>('/payment/orders', { subject: form.subject, amount: Number(form.amount) })
-      setMsg(`订单 ${r.order_no} 已创建（${r.pay?.mode === 'mock' ? '模拟' : r.pay?.mode}模式）`)
       setForm({ subject: '', amount: '' })
       load()
+      if (r.pay?.mode === 'mock') {
+        setMsg(`订单 ${r.order_no} 已创建（模拟模式）`)
+      } else {
+        setMsg(`订单 ${r.order_no} 已创建，正在跳转支付宝收银台…`)
+        window.open(r.pay_url, '_blank', 'noopener')
+      }
     } catch (e: any) { setMsg(e.message) }
   }
 

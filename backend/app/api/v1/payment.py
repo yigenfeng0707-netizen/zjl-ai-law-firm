@@ -40,8 +40,11 @@ def create_order(body: OrderCreate,
     form = alipay.build_pay_form(order_no, body.amount, body.subject,
                                  "http://localhost:8799/api/v1/payment/notify")
     db.commit()
+    pay_url = form.get("pay_url")
+    if form.get("mode") != "mock" and form.get("gateway"):
+        pay_url = form["gateway"] + "?" + form["query"]
     return {"order_id": order.id, "order_no": order_no, "amount": f"{body.amount:.2f}",
-            "status": order.status, "pay": form}
+            "status": order.status, "pay": form, "pay_url": pay_url}
 
 
 @router.get("/payment/orders", summary="订单列表")
