@@ -1,0 +1,78 @@
+# 紫荆莲AI律所 — Prometheus 分级告警规则（SPEC 1.7：P0致命/P1严重/P2一般）
+groups:
+  - name: zjl-p0-fatal
+    interval: 30s
+    rules:
+      # P0：API 服务宕机
+      - alert: APIDown
+        expr: up{job="zjl-api"} == 0
+        for: 1m
+        labels:
+          severity: P0
+        annotations:
+          summary: "FastAPI 主服务不可达"
+          description: "zjl-api 实例 {{ $labels.instance }} 已宕机超过 1 分钟"
+
+      # P0：数据库连接耗尽
+      - alert: PostgresDown
+        expr: up{job="postgres"} == 0
+        for: 1m
+        labels:
+          severity: P0
+        annotations:
+          summary: "PostgreSQL 不可达，全部业务降级人工"
+
+  - name: zjl-p1-critical
+    interval: 30s
+    rules:
+      # P1：5xx 错误率 > 5%
+      - alert: HighErrorRate
+        expr: |
+          rate(http_requests_total{status=~"5.."}[5m])
+            / rate(http_requests_total[5m]) > 0.05
+        for: 5m
+        labels:
+          severity: P1
+        annotations:
+          summary: "API 5xx 错误率超过 5%"
+
+      # P1：队列堆积
+      - alert: CeleryQueueBacklog
+        expr: celery_queue_length > 500
+        for: 10m
+        labels:
+          severity: P1
+        annotations:
+          summary: "Celery 任务队列堆积超过 500"
+
+      # P1：质量门禁通过率下降（SPEC 1.6：质量门禁是交付红线）
+      - alert: QAGatePassRateDrop
+        expr: |
+          rate(qa_gate_total{result="blocked"}[15m])
+            / rate(qa_gate_total[15m]) > 0.1
+        for: 15m
+        labels:
+          severity: P1
+        annotations:
+          summary: "质量门禁拦截率 > 10%，可能存在系统性质量问题"
+
+  - name: zjl-p2-warning
+    interval: 60s
+    rules:
+      # P2：P95 延迟过高
+      - alert: HighLatencyP95
+        expr: histogram_quantile(0.95, rate(http_request_duration_seconds_bucket[5m])) > 2
+        for: 10m
+        labels:
+          severity: P2
+        annotations:
+          summary: "API P95 延迟超过 2 秒"
+
+      # P2：模型成本异常（SPEC 1.7：单案成本监控）
+      - alert: ModelCostSpike
+        expr: rate(model_cost_yuan_total[1h]) > 50
+        for: 30m
+        labels:
+          severity: P2
+        annotations:
+          summary: "模型调用成本 1 小时内超过 50 元"

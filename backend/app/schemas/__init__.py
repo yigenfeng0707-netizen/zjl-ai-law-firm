@@ -1,0 +1,100 @@
+"""Pydantic DTO（请求/响应模型）"""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+from pydantic import BaseModel, EmailStr, Field
+
+
+class RegisterRequest(BaseModel):
+    username: str = Field(min_length=3, max_length=64)
+    password: str = Field(min_length=8, max_length=128)
+    email: EmailStr
+    role_codes: list[str] = Field(default_factory=list, description="角色编码列表（注册仅允许 client/paralegal）")
+
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    refresh_token: str
+    token_type: str = "Bearer"
+    csrf_token: str = Field("", description="敏感操作回传 X-CSRF-Token")
+
+
+class RefreshRequest(BaseModel):
+    refresh_token: str
+
+
+class LogoutRequest(BaseModel):
+    refresh_token: str
+
+
+# ================= 客户/案件 =================
+
+class ClientCreateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=255, description="客户名称")
+    is_enterprise: bool = False
+    org_name: str | None = None
+    id_card: str | None = Field(None, description="身份证号（涉密，AES 加密入库）")
+    contact: str | None = Field(None, description="联系方式（涉密加密）")
+
+
+class ClientView(BaseModel):
+    id: str
+    name_masked: str
+    is_enterprise: bool
+    org_name: str | None = None
+
+    model_config = {"from_attributes": False}
+
+
+class CaseCreateRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=255)
+    client_id: str
+    description: str | None = None
+    risk_level: str = Field("medium", description="low/medium/high/critical")
+    force_manual: bool = Field(False, description="强制人工业务（刑事/重大并购/出庭等）")
+
+
+class CaseAssignRequest(BaseModel):
+    user_id: str
+    role_in_case: str = Field("承办律师")
+    can_read: bool = True
+    can_write: bool = False
+    can_approve: bool = Field(False, description="律师终审权（仅持证律师可授予）")
+
+
+class CaseView(BaseModel):
+    id: str
+    case_no: str
+    title: str
+    status: str
+    risk_level: str
+    force_manual: bool
+    description: str | None = None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class AuditView(BaseModel):
+    id: int
+    trace_id: str
+    actor_id: str | None = None
+    action: str
+    result: str
+    created_at: datetime
+    detail: str | None = None
+
+    model_config = {"from_attributes": True}
+
+
+class ApiError(BaseModel):
+    code: str
+    message: str
+    trace_id: str | None = None

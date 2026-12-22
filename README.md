@@ -1,0 +1,96 @@
+# 紫荆莲AI律所 — 生产级全自动AI法律服务平台
+
+> 本项目唯一开发基准：《生产级全自动AI律所 最终技术规格SPEC & 全域落地TODO清单（专家团终审版V1.0）》
+> （工作区 `建议文档.docx`）。所有代码、部署、测试仅以该 SPEC 为准，无任何自定义权限。
+
+## 技术栈（SPEC 1.4.1 固定）
+
+| 层 | 选型 |
+|---|---|
+| 后端 | FastAPI + Python 3.11 |
+| 编排 | LangGraph（状态持久化、断点续跑、中断恢复） |
+| 数据库 | PostgreSQL 16 + pgvector |
+| 缓存/队列 | Redis |
+| 任务队列 | Celery（异步 Worker、死信队列、重试机制） |
+| 存储 | MinIO 加密对象存储 |
+| 部署 | Docker Compose（测试）+ K8s（生产） |
+| CI/CD | GitHub Actions |
+| 可观测 | Prometheus + Grafana + OpenTelemetry |
+| 鉴权 | JWT + RBAC 细粒度权限 + 行级数据权限 |
+
+## 目录结构
+
+```
+backend/app/      FastAPI 服务：core / db / models / security / rbac / audit / crypto / api
+orchestrator/     LangGraph 编排 + 模型路由层（16 Agent 集群入口）
+worker/           Celery worker + 死信队列
+alembic/          版本化数据库迁移
+tests/            单元测试（SQLite 可跑）+ 集成测试（需 docker）
+docker-compose.yml  测试环境一键启动
+k8s/              生产 K8s 清单
+```
+
+## 快速开始
+
+```bash
+# 1. 创建 Python 3.11 虚拟环境并安装依赖（uv）
+uv venv --python "C:\Users\52637\.local\bin\python3.11.exe" .venv
+uv pip install -e ".[dev]"
+
+# 2. 配置环境变量
+cp .env.example .env   # 填入真实密钥（禁止提交 git）；REDIS_PASSWORD 必填
+
+# 3. 启动基础设施（PostgreSQL16+pgvector / Redis / MinIO / Prometheus / Grafana）
+docker compose up -d
+
+# 4. 数据库迁移（含 pgvector 扩展、HNSW 索引、审计只追加触发器）
+alembic upgrade head
+
+# 5. 运行服务
+uvicorn backend.app.main:app --reload --port 8000
+# 健康检查：GET /api/v1/health （database/redis 状态）
+
+# 6. 测试
+pytest tests/unit -q                    # 无需 docker（SQLite + fakeredis）
+TEST_DATABASE_URL=<PG连接串> DATABASE_URL=<PG连接串> RUN_INTEGRATION=1 \
+  pytest tests/integration -q           # 需 docker 基础设施已就绪
+```
+
+### 环境备注（本机已验证）
+
+- MinIO 官方 2025 年起已从 Docker Hub 下架社区镜像（`minio/minio` 拉取被拒），compose 改用 `bitnamilegacy/minio:2024.9.22`（同一上游服务端），涉密桶随启动自动创建。
+- Docker 守护进程的 registry-mirrors 已清空（原镜像源对部分仓库返回硬错误），拉取经系统代理直连 Docker Hub；原配置备份于 `~/.docker/daemon.json.bak`。
+
+## 铁律（SPEC 第四章，任何开发不得突破）
+
+1. 永远禁止 AI 独立对外出具生效法律文书/意见
+2. 永远禁止失效法条参与推理输出
+3. 永远禁止无溯源、无依据的法律结论输出
+4. 永远禁止绕过质量门禁交付
+5. 永远禁止绕过律师终审交付
+6. 永远禁止客户涉密原始数据公域外流
+7. 永远禁止 AI 承诺胜诉、保证结果
+8. 永远禁止越权披露涉密客户数据
+
+阶段一已落地的铁律：①（`app/disclaimer.py` 免责声明盖章）、⑥（`crypto` 字段加密 + 三级数据分级）、审计不可篡改（`audit` 哈希链）。其余在后续阶段补齐。
+
+## 当前进度
+
+- [x] 阶段一：基础工程底座（环境/部署、数据库、权限安全、审计）——已全链路验证（2026-12-21）：
+  - 单元测试 77 通过；集成测试 4 通过（pgvector、审计只追加触发器、哈希链、Redis）
+  - docker compose 五服务全部健康；Alembic 迁移 + HNSW 向量索引就绪
+  - 端到端：注册/登录/CSRF/防重放 nonce/限流、RBAC 403/401、涉密字段 Fernet 密文落库（SQL 直查为密文）、审计哈希链 54 条 intact
+- [x] 阶段二：核心 Agent & 法律能力（16 Agent + LangGraph + 本体知识库）——已全链路验证（2026-12-22）：
+  - **16 Agent**（`backend/app/agents/`）：Intake/Conflict/Triage/Fact/Ontology/Research/Risk/Draft/RedTeam/QAGate/LawyerDesk/Delivery/CaseOps/Finance/Learning/Governance，全部继承 BaseAgent（幂等/超时/重试/熔断/审计统一包装）
+  - **生产主图**（`orchestrator/graph.py`）：全状态机 + 条件路由（利冲阻断/强制人工跳过自动化/门禁失败重起草上限 2 轮/任一失败降级人工）+ 律师终审 `interrupt`（human-in-the-loop）
+  - **PostgreSQL checkpoint**：律师终审 interrupt 跨图实例恢复（模拟服务重启不丢任务，集成测试验证）
+  - **法律本体 & 知识库**（`backend/app/knowledge/`）：18 本体实体 + 10 关系；17 条真实法规（含 3 条已废止对照：合同法94/107条、婚姻法19条）；2 个指导性案例；5 文书模板；8 风险规则；pgvector HNSW 检索 + 失效硬过滤 + 强制溯源
+  - **质量门禁 12 项**（QAGateAgent）：法条引用 100% 核验/溯源覆盖/幻觉检测/免责声明/胜诉承诺拦截/高风险召回/事实一致性/强制人工零自动化/对抗完成/模板合规/涉密防泄漏/本体映射
+  - Celery：`run_case_pipeline` / `resume_case_pipeline` + 死信队列（`zjl.dlq`）+ 失败审计
+  - 测试：单元 112 通过、集成 9 通过（真实 PG16+pgvector）
+- [ ] 阶段三：质量门禁 & 测试体系（黄金测试集 500+、红队脚本、指标统计）
+- [ ] 阶段四：前端工作台 & 第三方集成
+- [ ] 阶段五：可观测 & 运维 & 故障体系
+- [ ] 阶段六：灰度验收 & 合规落地
+
+> 说明：模型层当前为 Mock 模式（未配置 LLM 端点），Agent 的 LLM 调用解析失败时按 SPEC 1.4.2 失败安全机制自动降级人工——这是预期行为；配置 `LLM_API_BASE`/`LLM_API_KEY` 后全链路自动化生效。

@@ -1,0 +1,67 @@
+"""测试公共夹具：SQLite + fakeredis，无需 docker"""
+
+from __future__ import annotations
+
+import os
+
+# 必须在导入 app 模块前设置（session 级）
+os.environ.setdefault("TEST_DATABASE_URL", "sqlite:///./test.db")
+os.environ.setdefault("TEST_USE_FAKE_REDIS", "1")
+os.environ.setdefault("SECRET_KEY", "unit-test-secret-key-32-chars-minimum!!")
+os.environ.setdefault("FIELD_ENC_KEY", "")
+
+import pytest  # noqa: E402
+from sqlalchemy import create_engine  # noqa: E402
+from sqlalchemy.orm import sessionmaker  # noqa: E402
+
+import backend.app.models  # noqa: F401,E402 确保模型注册到 Base.metadata
+from backend.app.db.session import Base  # noqa: E402
+
+
+@pytest.fixture(scope="session")
+def engine():
+    url = os.environ["TEST_DATABASE_URL"]
+    eng = create_engine(
+        url,
+        connect_args={"check_same_thread": False} if url.startswith("sqlite") else {},
+    )
+    Base.metadata.create_all(eng)
+    yield eng
+    # PG（alembic 管理的集成库）不做 drop_all，保留触发器/索引等迁移产物
+    if not url.startswith("postgresql"):
+        Base.metadata.drop_all(eng)
+    eng.dispose()
+
+
+@pytest.fixture()
+def db(engine):
+    Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    session = Session()
+    try:
+        yield session
+    finally:
+        session.rollback()
+        session.close()
+
+
+@pytest.fixture(autouse=True)
+def _clean_users(db):
+    """每测清业务数据；保留内置角色/权限表（幂等种子，模块级 fixture 依赖）"""
+    from backend.app.models import (
+        AgentRun,
+        AuditLog,
+        Case,
+        CaseDocument,
+        CaseMember,
+        Client,
+        KbChunk,
+        User,
+        UserRole,
+    )
+
+    for model in (AgentRun, KbChunk, CaseDocument, CaseMember, Case, Client, UserRole, User):
+        db.query(model).delete()
+    # PG 审计表为只追加（数据库触发器禁删），仅 SQLite 测试库可清
+    if db.get_bind().dialect.name != "postgresql":
+        db.query(AuditLog).delete()
+    db.commit()

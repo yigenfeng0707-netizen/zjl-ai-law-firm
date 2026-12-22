@@ -1,0 +1,49 @@
+# Prometheus 抓取配置（SPEC 1.7：全链路监控）
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    service: zjl-law-platform
+    env: development
+
+rule_files:
+  - "alert_rules.yml"
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: []  # 生产环境接入告警服务器（P0/P1/P2 分级短信+邮件）
+
+scrape_configs:
+  # FastAPI 主服务
+  - job_name: "zjl-api"
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["host.docker.internal:8000"]
+        labels:
+          tier: "backend"
+
+  # Celery Worker
+  - job_name: "zjl-worker"
+    static_configs:
+      - targets: ["host.docker.internal:9101"]
+        labels:
+          tier: "worker"
+
+  # 基础设施自监控
+  - job_name: "postgres"
+    static_configs:
+      - targets: ["host.docker.internal:9187"]
+        labels:
+          tier: "infra"
+
+  - job_name: "redis"
+    static_configs:
+      - targets: ["host.docker.internal:9121"]
+        labels:
+          tier: "infra"
+
+  # Prometheus 自身
+  - job_name: "prometheus"
+    static_configs:
+      - targets: ["localhost:9090"]

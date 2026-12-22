@@ -1,0 +1,55 @@
+"""认证依赖：从请求状态提取已认证 Principal"""
+
+from __future__ import annotations
+
+from fastapi import Depends, Request
+from sqlalchemy.orm import Session
+
+from backend.app.core.utils import AuthError, PermissionDeniedError
+from backend.app.db.session import get_db
+from backend.app.models import User
+from backend.app.rbac.service import has_permission, require_permission
+from backend.app.security.principal import Principal
+
+
+def get_current_principal(request: Request) -> Principal:
+    principal: Principal | None = getattr(request.state, "principal", None)
+    if not principal or not principal.is_authenticated:
+        raise AuthError("未认证或令牌已失效")
+    return principal
+
+
+def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
+    principal = get_current_principal(request)
+    user = db.get(User, principal.user_id)
+    if user is None or not user.is_active:
+        raise AuthError("用户不存在或已停用")
+    return user
+
+
+def require_perms(*codes: str):
+    """端点级权限守卫：require_perms('case:write')"""
+
+    def dependency(request: Request, db: Session = Depends(get_db)) -> User:
+        user = get_current_user(request, db)
+        for code in codes:
+            require_permission(db, user, code)
+        return user
+
+    return dependency
+
+
+def optional_case_member(*, write: bool = False, approve: bool = False):
+    """行级权限守卫工厂：resource_id 由路径参数提供（key 可配置）"""
+
+    def dependency(request: Request, case_id: str, db: Session = Depends(get_db)) -> User:
+        from backend.app.rbac.service import can_access_case, can_approve_case
+
+        user = get_current_user(request, db)
+        if not can_access_case(db, user, case_id, write=write):
+            raise PermissionDeniedError("无权访问该案件（行级数据权限拦截）")
+        if approve and not can_approve_case(db, user, case_id):
+            raise PermissionDeniedError("仅承办执业律师可终审该案件（SPEC 铁律⑤）")
+        return user
+
+    return dependency

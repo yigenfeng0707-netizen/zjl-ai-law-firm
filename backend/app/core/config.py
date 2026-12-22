@@ -1,0 +1,117 @@
+"""应用配置（SPEC 1.4.1：pydantic-settings，密钥只走 .env/环境变量）"""
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    # ---- 运行环境 ----
+    env: Literal["development", "staging", "production"] = "development"
+    app_name: str = "紫荆莲AI律所"
+    api_prefix: str = "/api/v1"
+    secret_key: str = Field(min_length=32)
+
+    # ---- PostgreSQL ----
+    postgres_user: str = "zjl_admin"
+    postgres_password: str = ""
+    postgres_db: str = "zjl_law"
+    postgres_host: str = "localhost"
+    postgres_port: int = 5432
+
+    # ---- Redis ----
+    redis_host: str = "localhost"
+    redis_port: int = 6379
+    redis_db: int = 0
+    redis_password: str = ""
+
+    # ---- MinIO ----
+    minio_endpoint: str = "localhost:9000"
+    minio_access_key: str = ""
+    minio_secret_key: str = ""
+    minio_bucket_secure: str = "zjl-secure"
+    minio_use_ssl: bool = False
+
+    # ---- JWT ----
+    jwt_algorithm: str = "HS256"
+    jwt_access_expire_minutes: int = 30
+    jwt_refresh_expire_days: int = 7
+    login_max_fail: int = 5
+    login_lock_minutes: int = 15
+
+    # ---- 字段加密 ----
+    field_enc_key: str = ""  # 留空时开发环境自动生成；生产必须固定
+
+    # ---- 模型路由层 ----
+    llm_low_model: str = "glm-4-flash"
+    llm_mid_model: str = "glm-4-air"
+    llm_high_model: str = "glm-4-plus"
+    llm_api_base: str = ""
+    llm_api_key: str = ""
+    # 分档独立网关（留空则回落到共享 llm_api_base/llm_api_key）
+    llm_low_base: str = ""
+    llm_low_key: str = ""
+    llm_mid_base: str = ""
+    llm_mid_key: str = ""
+    llm_high_base: str = ""
+    llm_high_key: str = ""
+    llm_private_enabled: bool = False
+    llm_private_base: str = "http://localhost:11434/v1"
+    llm_private_model: str = "qwen2.5:14b"
+    llm_embed_model: str = "embedding-3"  # RAG 向量模型（OpenAI 兼容 /embeddings）
+    llm_embed_base: str = ""  # 向量端点独立配置（留空回落 llm_api_base；本地 Ollama 零公域外流）
+    llm_embed_key: str = ""
+
+    # ---- 限流/防重放 ----
+    rate_limit_per_minute: int = 120
+    replay_window_seconds: int = 300
+
+    # ---- 审计 ----
+    audit_retention_days: int = 180
+
+    # ---- Celery ----
+    celery_task_timeout: int = 300
+    celery_max_retries: int = 3
+
+    @property
+    def database_url(self) -> str:
+        return (
+            f"postgresql+psycopg://{self.postgres_user}:{self.postgres_password}"
+            f"@{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
+        )
+
+    @property
+    def async_database_url(self) -> str:
+        return self.database_url  # psycopg v3 同步驱动；异步场景改 +asyncpg
+
+    @property
+    def redis_url(self) -> str:
+        auth = f":{self.redis_password}@" if self.redis_password else ""
+        return f"redis://{auth}{self.redis_host}:{self.redis_port}/{self.redis_db}"
+
+    @property
+    def is_production(self) -> bool:
+        return self.env == "production"
+
+    def model_post_init(self, __context) -> None:  # noqa: D401
+        """生产环境强制校验：禁止默认弱密钥"""
+        if self.is_production:
+            if self.secret_key in ("change-me", "") or len(self.secret_key) < 32:
+                raise ValueError("生产环境 SECRET_KEY 必须为 32 字符以上的随机串")
+            if not self.field_enc_key:
+                raise ValueError("生产环境 FIELD_ENC_KEY 必须显式配置")
+            if self.postgres_password in ("change-me-strong-password", ""):
+                raise ValueError("生产环境 POSTGRES_PASSWORD 禁止使用模板默认值")
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

@@ -1,0 +1,154 @@
+"""认证端点：注册/登录/刷新/登出"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, Request
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from backend.app.audit.service import write_audit
+from backend.app.core.utils import AuthError, DomainError
+from backend.app.crypto.service import encrypt_field, mask_name
+from backend.app.db.session import get_db
+from backend.app.models import Role, User, UserRole
+from backend.app.rbac.permissions import RoleEnum
+from backend.app.schemas import (
+    LoginRequest,
+    LogoutRequest,
+    RefreshRequest,
+    RegisterRequest,
+    TokenResponse,
+)
+from backend.app.security.jwt_service import (
+    create_token_pair,
+    decode_token,
+    load_user_roles,
+    revoke_token,
+)
+from backend.app.security.login_service import (
+    check_lock,
+    hash_password,
+    record_login_fail,
+    record_login_success,
+    verify_password,
+)
+from backend.app.security.request_guard import issue_csrf_token
+
+router = APIRouter(prefix="/auth", tags=["认证"])
+
+# 注册允许的角色（管理员手动配其他角色）
+SELF_REGISTER_ROLES = {RoleEnum.CLIENT.value, RoleEnum.PARALEGAL.value}
+
+
+@router.post("/register", response_model=TokenResponse, summary="用户注册")
+def register(body: RegisterRequest, request: Request, db: Session = Depends(get_db)):
+    if db.execute(select(User).where(User.username == body.username)).first():
+        raise DomainError("用户名已存在", code="USERNAME_TAKEN")
+    if db.execute(select(User).where(User.email == body.email)).first():
+        raise DomainError("邮箱已注册", code="EMAIL_TAKEN")
+
+    codes = [c for c in body.role_codes if c in SELF_REGISTER_ROLES] or [RoleEnum.CLIENT.value]
+    user = User(
+        username=body.username,
+        email=body.email,
+        password_hash=hash_password(body.password),
+        real_name_encrypted=encrypt_field(body.username),  # 实名信息由后台补录
+    )
+    db.add(user)
+    db.flush()
+    for code in codes:
+        role = db.execute(select(Role).where(Role.code == code)).scalar_one_or_none()
+        if role:
+            db.add(UserRole(user_id=user.id, role_id=role.id))
+    db.commit()
+    db.refresh(user)
+
+    roles = load_user_roles(db, user.id)
+    access, refresh = create_token_pair(user, roles)
+    write_audit(
+        db, trace_id=request.state.trace_id, actor_id=user.id, actor_role=roles[0] if roles else None,
+        action="USER_REGISTER", resource_type="user", resource_id=user.id,
+        ip=request.client.host if request.client else None,
+        detail={"username": body.username, "roles": roles},
+    )
+    return TokenResponse(access_token=access, refresh_token=refresh, csrf_token=issue_csrf_token(user.id))
+
+
+@router.post("/login", response_model=TokenResponse, summary="登录（含失败锁定）")
+def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
+    check_lock(body.username)  # 已锁定直接拒绝，且不泄露用户是否存在
+    user = db.execute(select(User).where(User.username == body.username)).scalar_one_or_none()
+
+    ok = False
+    if user and user.is_active:
+        ok = verify_password(body.password, user.password_hash)
+    else:
+        verify_password(body.password, "$2b$12$" + "x" * 53)  # 恒定耗时防撞库侧信道
+
+    if not ok:
+        fails = record_login_fail(body.username)
+        write_audit(
+            db, trace_id=request.state.trace_id, actor_id=str(user.id) if user else None,
+            action="LOGIN_FAIL", resource_type="user", ip=request.client.host if request.client else None,
+            result="denied", detail={"username": body.username, "fails": fails},
+        )
+        raise AuthError("用户名或密码错误")
+
+    record_login_success(body.username)
+    user.last_login_at = None
+    from backend.app.core.utils import utcnow
+
+    user.last_login_at = utcnow()
+    db.commit()
+    roles = load_user_roles(db, user.id)
+    access, refresh = create_token_pair(user, roles)
+    write_audit(
+        db, trace_id=request.state.trace_id, actor_id=user.id, actor_role=roles[0] if roles else None,
+        action="LOGIN_SUCCESS", resource_type="user", resource_id=user.id,
+        ip=request.client.host if request.client else None,
+    )
+    return TokenResponse(access_token=access, refresh_token=refresh, csrf_token=issue_csrf_token(user.id))
+
+
+@router.post("/refresh", response_model=TokenResponse, summary="刷新令牌")
+def refresh(body: RefreshRequest, request: Request, db: Session = Depends(get_db)):
+    payload = decode_token(body.refresh_token, expected_type="refresh")
+    user = db.get(User, payload["sub"])
+    if not user or not user.is_active:
+        raise AuthError("用户不可用")
+    roles = load_user_roles(db, user.id)
+    access, new_refresh = create_token_pair(user, roles)
+    return TokenResponse(access_token=access, refresh_token=new_refresh, csrf_token=issue_csrf_token(user.id))
+
+
+@router.post("/logout", summary="登出（令牌吊销）")
+def logout(body: LogoutRequest, request: Request, db: Session = Depends(get_db)):
+    """登出时吊销 refresh token（防重放：注销后旧令牌立即可废）"""
+    try:
+        payload = decode_token(body.refresh_token, expected_type="refresh")
+        revoke_token(payload["jti"])
+        write_audit(
+            db, trace_id=request.state.trace_id, actor_id=payload["sub"],
+            action="LOGOUT", resource_type="user", resource_id=payload["sub"],
+        )
+    except DomainError:
+        # 无效令牌登出不报错（幂等）
+        pass
+    return {"message": "已登出"}
+
+
+@router.get("/me", summary="当前用户信息（脱敏）")
+def me(request: Request, db: Session = Depends(get_db)):
+    from backend.app.api.v1.deps import get_current_user
+    from backend.app.crypto.service import decrypt_field
+
+    user = get_current_user(request, db)
+    roles = load_user_roles(db, user.id)
+    return {
+        "id": user.id,
+        "username": user.username,
+        "email": user.email,
+        "real_name_masked": mask_name(decrypt_field(user.real_name_encrypted) or ""),
+        "roles": roles,
+        "is_active": user.is_active,
+    }

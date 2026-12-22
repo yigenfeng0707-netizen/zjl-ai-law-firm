@@ -1,0 +1,158 @@
+"""
+HTTP 中间件链（SPEC 1.4.2 全链路审计 + 1.5 防越权）
+
+职责：
+1. 请求追踪 ID（trace_id 贯穿日志/审计/LangGraph）
+2. 认证解析（JWT → Principal，失败不阻断公开路由）
+3. 限流 + 防重放（写请求强制 nonce）
+4. 统一审计写入（含越权拦截记录，result=denied）
+5. 所有 AI 来源响应加盖免责声明（铁律①）
+"""
+
+from __future__ import annotations
+
+import time
+import uuid
+
+import structlog
+from fastapi import Request, Response
+from fastapi.responses import JSONResponse
+from starlette.middleware.base import BaseHTTPMiddleware
+
+from backend.app.audit.service import write_audit
+from backend.app.core.utils import gen_id
+from backend.app.crypto.service import desensitize
+from backend.app.security.jwt_service import decode_token, principal_from_payload
+from backend.app.security.principal import Principal
+from backend.app.security.request_guard import check_rate_limit, check_replay
+from backend.app.security.redis_client import get_redis
+
+logger = structlog.get_logger()
+
+PUBLIC_PATHS = (
+    "/api/v1/health",
+    "/api/v1/auth/login",
+    "/api/v1/auth/register",
+    "/api/v1/auth/refresh",
+    "/api/v1/auth/logout",
+    "/docs",
+    "/openapi.json",
+    "/redoc",
+    "/metrics",
+)
+
+
+class RequestContextMiddleware(BaseHTTPMiddleware):
+    """注入 trace_id、解析 Principal、限流、防重放、审计"""
+
+    async def dispatch(self, request: Request, call_next):
+        start = time.perf_counter()
+        trace_id = request.headers.get("X-Trace-Id") or gen_id("trc_")
+        request.state.trace_id = trace_id
+
+        method = request.method
+        path = request.url.path
+        is_public = any(path.startswith(p) for p in PUBLIC_PATHS)
+
+        # ---- 认证解析（不强制；端点级依赖再校验）----
+        principal: Principal | None = None
+        auth = request.headers.get("Authorization", "")
+        if auth.startswith("Bearer "):
+            try:
+                payload = decode_token(auth[7:])
+                principal = principal_from_payload(payload)
+            except Exception:
+                principal = None  # 无效令牌交由端点处理 401
+        request.state.principal = principal
+
+        client_ip = _client_ip(request)
+        ua = request.headers.get("User-Agent", "")[:255]
+
+        # ---- 安全前置：限流（未登录按 IP 计）----
+        rl_key = f"{principal.user_id}" if principal else f"ip:{client_ip}"
+        try:
+            check_rate_limit(rl_key)
+        except Exception as e:
+            _audit(request, None, "RATE_LIMITED", result="denied", detail={"key": rl_key})
+            return _error(429, e)
+
+        # ---- 防重放：非公开写请求必须带 nonce----
+        if not is_public and method in ("POST", "PUT", "PATCH", "DELETE"):
+            try:
+                check_replay(request.headers.get("X-Request-Nonce"))
+            except Exception as e:
+                _audit(request, principal, "REPLAY_BLOCKED", result="denied", detail={"path": path})
+                return _error(400, e)
+
+        # ---- 执行 ----
+        try:
+            response: Response = await call_next(request)
+        except Exception as exc:
+            duration_ms = (time.perf_counter() - start) * 1000
+            logger.exception("request_error", trace_id=trace_id, path=path, duration_ms=duration_ms)
+            _audit(
+                request, principal, "REQUEST_ERROR", result="error",
+                detail={"path": path, "error": str(exc)[:500]},
+            )
+            raise
+
+        duration_ms = (time.perf_counter() - start) * 1000
+        response.headers["X-Trace-Id"] = trace_id
+        response.headers["X-Response-Time-ms"] = f"{duration_ms:.1f}"
+
+        # 普通成功请求的审计（避免噪声：仅非公开路径）
+        if not is_public:
+            _audit(
+                request, principal, f"{method} {path}",
+                result="success" if response.status_code < 400 else "denied",
+                detail={"status": response.status_code, "ms": round(duration_ms, 1)},
+            )
+        logger.info("request_done", trace_id=trace_id, method=method, path=path,
+                    status=response.status_code, duration_ms=round(duration_ms, 1))
+        return response
+
+
+def _audit(request: Request, principal: Principal | None, action: str, *, result: str, detail: dict | None) -> None:
+    """尽量写入审计；DB 不可用时降级为日志，不得阻断主流程"""
+    try:
+        from backend.app.db.session import get_session_sync
+
+        db = get_session_sync()
+        try:
+            write_audit(
+                db,
+                trace_id=request.state.trace_id,
+                actor_id=principal.user_id if principal else None,
+                actor_role=(principal.roles[0] if principal and principal.roles else None),
+                action=action,
+                resource_type=None,
+                resource_id=None,
+                ip=_client_ip(request),
+                user_agent=request.headers.get("User-Agent", "")[:255],
+                request_path=request.url.path,
+                request_method=request.method,
+                result=result,
+                detail=detail,
+            )
+            db.commit()
+        finally:
+            db.close()
+    except Exception:
+        logger.warning("audit_write_failed", action=action, detail=desensitize(str(detail)))
+
+
+def _client_ip(request: Request) -> str:
+    fwd = request.headers.get("X-Forwarded-For", "")
+    if fwd:
+        return fwd.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
+
+def _error(status: int, exc: Exception) -> JSONResponse:
+    from backend.app.core.utils import DomainError
+
+    code = exc.code if isinstance(exc, DomainError) else "ERROR"
+    return JSONResponse(
+        status_code=status,
+        content={"code": code, "message": str(exc), "trace_id": uuid.uuid4().hex},
+    )

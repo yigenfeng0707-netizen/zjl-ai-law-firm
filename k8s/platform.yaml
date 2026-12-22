@@ -1,0 +1,244 @@
+# 紫荆莲AI律所 — 生产 K8s 配置（SPEC 1.4.1 + 1.7）
+# 命名空间隔离 / 网络策略 / 资源限制
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: zjl-law
+  labels:
+    app.kubernetes.io/part-of: zjl-law-platform
+    security-tier: production
+---
+# ---- 网络策略：默认拒绝全部入站，仅放行同命名空间 ----
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: zjl-law
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-same-namespace
+  namespace: zjl-law
+spec:
+  podSelector: {}
+  ingress:
+    - from:
+        - podSelector: {}
+  policyTypes: [Ingress]
+---
+# ---- 配置（非密） ----
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: zjl-platform-config
+  namespace: zjl-law
+data:
+  ENV: "production"
+  POSTGRES_HOST: "zjl-postgres"
+  POSTGRES_PORT: "5432"
+  POSTGRES_DB: "zjl_law"
+  REDIS_HOST: "zjl-redis"
+  REDIS_PORT: "6379"
+  MINIO_ENDPOINT: "zjl-minio:9000"
+  MINIO_USE_SSL: "true"
+---
+# ---- 密钥（真实值由密钥管理服务注入，禁止明文） ----
+apiVersion: v1
+kind: Secret
+metadata:
+  name: zjl-platform-secrets
+  namespace: zjl-law
+type: Opaque
+# 生产环境使用 sealed-secrets / external-secrets / Vault 注入
+# 本文件仅作结构声明，values 占位
+stringData:
+  POSTGRES_PASSWORD: "REPLACE_VIA_SECRETS_MANAGER"
+  REDIS_PASSWORD: "REPLACE_VIA_SECRETS_MANAGER"
+  SECRET_KEY: "REPLACE_VIA_SECRETS_MANAGER"
+  FIELD_ENC_KEY: "REPLACE_VIA_SECRETS_MANAGER"
+  MINIO_ACCESS_KEY: "REPLACE_VIA_SECRETS_MANAGER"
+  MINIO_SECRET_KEY: "REPLACE_VIA_SECRETS_MANAGER"
+  LLM_API_KEY: "REPLACE_VIA_SECRETS_MANAGER"
+---
+# ---- PostgreSQL（StatefulSet，带持久卷，节点亲和生产级调度） ----
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: zjl-postgres
+  namespace: zjl-law
+spec:
+  serviceName: zjl-postgres
+  replicas: 1
+  selector:
+    matchLabels: {app: zjl-postgres}
+  template:
+    metadata:
+      labels: {app: zjl-postgres}
+    spec:
+      containers:
+        - name: postgres
+          image: pgvector/pgvector:pg16
+          ports: [{containerPort: 5432}]
+          envFrom:
+            - secretRef: {name: zjl-platform-secrets}
+          resources:
+            requests: {memory: "1Gi", cpu: "500m"}
+            limits: {memory: "4Gi", cpu: "4"}
+          volumeMounts:
+            - name: pgdata
+              mountPath: /var/lib/postgresql/data
+          livenessProbe:
+            exec: {command: ["pg_isready", "-U", "zjl_admin"]}
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          readinessProbe:
+            exec: {command: ["pg_isready", "-U", "zjl_admin"]}
+            initialDelaySeconds: 10
+            periodSeconds: 5
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels: {app: zjl-postgres}
+              topologyKey: kubernetes.io/hostname
+  volumeClaimTemplates:
+    - metadata:
+        name: pgdata
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources: {requests: {storage: "100Gi"}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: zjl-postgres
+  namespace: zjl-law
+spec:
+  selector: {app: zjl-postgres}
+  ports: [{port: 5432, targetPort: 5432}]
+---
+# ---- Redis ----
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: zjl-redis
+  namespace: zjl-law
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: zjl-redis}
+  template:
+    metadata:
+      labels: {app: zjl-redis}
+    spec:
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          command: ["redis-server", "--appendonly", "yes", "--maxmemory", "1gb"]
+          ports: [{containerPort: 6379}]
+          resources:
+            requests: {memory: "256Mi", cpu: "100m"}
+            limits: {memory: "1Gi", cpu: "1"}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: zjl-redis
+  namespace: zjl-law
+spec:
+  selector: {app: zjl-redis}
+  ports: [{port: 6379, targetPort: 6379}]
+---
+# ---- FastAPI 主服务（滚动更新 + HP） ----
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: zjl-api
+  namespace: zjl-law
+spec:
+  replicas: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  selector:
+    matchLabels: {app: zjl-api}
+  template:
+    metadata:
+      labels: {app: zjl-api}
+    spec:
+      containers:
+        - name: api
+          image: zjl-law/api:0.1.0   # CI 流水线构建推送
+          ports: [{containerPort: 8000}]
+          envFrom:
+            - configMapRef: {name: zjl-platform-config}
+            - secretRef: {name: zjl-platform-secrets}
+          resources:
+            requests: {memory: "512Mi", cpu: "250m"}
+            limits: {memory: "2Gi", cpu: "2"}
+          readinessProbe:
+            httpGet: {path: /api/v1/health, port: 8000}
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /api/v1/health, port: 8000}
+            initialDelaySeconds: 30
+            periodSeconds: 20
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: zjl-api
+  namespace: zjl-law
+spec:
+  selector: {app: zjl-api}
+  ports: [{port: 8000, targetPort: 8000}]
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: zjl-api-hpa
+  namespace: zjl-law
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: zjl-api
+  minReplicas: 3
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: {type: Utilization, averageUtilization: 70}
+---
+# ---- 入口（生产接 Ingress + TLS） ----
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: zjl-api-ingress
+  namespace: zjl-law
+  annotations:
+    nginx.ingress.kubernetes.io/rate-limit: "100"
+    nginx.ingress.kubernetes.io/rate-limit-window: "1m"
+    # SPEC 1.5：传输全程 HTTPS
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: ["api.zjl-law.example.com"]
+      secretName: zjl-tls
+  rules:
+    - host: api.zjl-law.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: zjl-api
+                port: {number: 8000}

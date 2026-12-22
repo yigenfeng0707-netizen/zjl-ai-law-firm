@@ -1,0 +1,125 @@
+"""
+FastAPI 主入口（SPEC 1.4.1）
+
+中间件链：请求追踪 → 认证解析 → 限流 → 防重放 → 业务 → 审计写入 → 免责声明盖章
+"""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+
+import structlog
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
+
+from backend.app.api.v1 import audit, auth, cases, health
+from backend.app.core.config import get_settings
+from backend.app.middleware import RequestContextMiddleware
+
+structlog.configure(
+    processors=[
+        structlog.processors.add_log_level,
+        structlog.processors.TimeStamper(fmt="iso"),
+        structlog.processors.JSONRenderer(ensure_ascii=False),
+    ],
+    wrapper_class=structlog.BoundLogger,
+    cache_logger_on_first_use=True,
+)
+
+logger = structlog.get_logger()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    settings = get_settings()
+    logger.info("app_starting", app=settings.app_name, env=settings.env)
+    # 内置 RBAC 数据种子（幂等）
+    try:
+        from backend.app.db.session import get_session_sync
+        from backend.app.rbac.service import seed_rbac
+
+        db = get_session_sync()
+        try:
+            seed_rbac(db)
+        finally:
+            db.close()
+        logger.info("rbac_seeded")
+    except Exception as e:  # 开发期 DB 未就绪不致命
+        logger.warning("rbac_seed_skipped", reason=str(e)[:200])
+    yield
+    logger.info("app_stopped")
+
+
+def create_app() -> FastAPI:
+    settings = get_settings()
+    app = FastAPI(
+        title=f"{settings.app_name} API",
+        description="生产级全自动AI法律服务平台（SPEC V1.0 唯一开发基准）",
+        version="0.1.0",
+        docs_url="/docs" if not settings.is_production else None,
+        redoc_url="/redoc" if not settings.is_production else None,
+        lifespan=lifespan,
+    )
+
+    app.add_middleware(GZipMiddleware)
+    # CORS 严格限制（SPEC 1.5）
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["http://localhost:3000", "http://localhost:5173"] if not settings.is_production else [],
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+        allow_headers=["*"],
+    )
+    app.add_middleware(RequestContextMiddleware)
+
+    api_prefix = settings.api_prefix
+    app.include_router(auth.router, prefix=api_prefix)
+    app.include_router(cases.router, prefix=api_prefix)
+    app.include_router(audit.router, prefix=api_prefix)
+    app.include_router(health.router, prefix=api_prefix)
+
+    # ---- 全局异常映射（领域错误 → 正确 HTTP 状态）----
+    from fastapi import HTTPException, Request as _Req
+    from fastapi.responses import JSONResponse as _JSON
+
+    from backend.app.core.utils import AuthError, DomainError, PermissionDeniedError
+
+    @app.exception_handler(AuthError)
+    async def _auth_err(_: _Req, exc: AuthError):
+        return _JSON(status_code=401, content={"code": exc.code, "message": exc.message})
+
+    @app.exception_handler(PermissionDeniedError)
+    async def _perm_err(_: _Req, exc: PermissionDeniedError):
+        return _JSON(status_code=403, content={"code": exc.code, "message": exc.message})
+
+    @app.exception_handler(DomainError)
+    async def _domain_err(_: _Req, exc: DomainError):
+        status = 400
+        if exc.code in ("RATE_LIMITED",):
+            status = 429
+        elif exc.code in ("REPLAY_DETECTED", "MISSING_NONCE", "CSRF_MISSING", "CSRF_INVALID"):
+            status = 400
+        elif exc.code in ("TOKEN_INVALID", "TOKEN_REVOKED", "TOKEN_TYPE_MISMATCH"):
+            status = 401
+        elif exc.code in ("CASE_NOT_FOUND", "CLIENT_NOT_FOUND", "USER_UNAVAILABLE"):
+            status = 404
+        return _JSON(status_code=status, content={"code": exc.code, "message": exc.message})
+
+    @app.exception_handler(HTTPException)
+    async def _http_err(_: _Req, exc: HTTPException):
+        return _JSON(status_code=exc.status_code, content={"code": "HTTP_ERROR", "message": str(exc.detail)})
+
+    @app.get("/", include_in_schema=False)
+    def root():
+        return {
+            "app": settings.app_name,
+            "spec": "SPEC V1.0",
+            "docs": "/docs" if not settings.is_production else None,
+            "disclaimer": "【AI辅助生成，仅供内部参考，无法律效力，需执业律师终审确认】",
+        }
+
+    return app
+
+
+app = create_app()
