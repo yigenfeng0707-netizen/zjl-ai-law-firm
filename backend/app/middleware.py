@@ -100,6 +100,17 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
         response.headers["X-Trace-Id"] = trace_id
         response.headers["X-Response-Time-ms"] = f"{duration_ms:.1f}"
 
+        # Prometheus 指标（SPEC 1.7）
+        try:
+            from backend.app.metrics import HTTP_LATENCY, HTTP_REQUESTS
+
+            route = request.scope.get("route")
+            path_tpl = getattr(route, "path", path)  # 归一化路径参数，防基数爆炸
+            HTTP_REQUESTS.labels(method, path_tpl, str(response.status_code)).inc()
+            HTTP_LATENCY.labels(method, path_tpl).observe(duration_ms / 1000)
+        except Exception:  # noqa: BLE001 指标失败不影响业务
+            pass
+
         # 普通成功请求的审计（避免噪声：仅非公开路径）
         if not is_public:
             _audit(

@@ -67,6 +67,15 @@ class FinanceAgent(BaseAgent):
             for tier, slot in by_tier.items()
         )
         bill_amount = round(BASE_SERVICE_FEE + model_cost, 2)
+        try:
+            from backend.app.metrics import CASE_COST, MODEL_COST
+
+            CASE_COST.set(bill_amount)
+            for tier, slot in by_tier.items():
+                tier_cost = slot["tokens_est"] / 1000.0 * MODEL_TARIFF.get(tier, 0.008)
+                MODEL_COST.labels(tier).inc(round(tier_cost, 4))
+        except Exception:  # noqa: BLE001
+            pass
 
         result = {
             "bill_id": f"BILL-{state['case_id'][-8:]}",

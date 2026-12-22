@@ -58,6 +58,14 @@ def queue(user: User = Depends(require_perms("case:approve")), db: Session = Dep
             continue
         latest_by_case[r.case_id] = (r, payload)
 
+    try:
+        from backend.app.metrics import QUEUE_DEPTH
+
+        QUEUE_DEPTH.set(len([1 for _, p in latest_by_case
+                             if (p.get("lawyer_result") or {}).get("awaiting_review")]))
+    except Exception:  # noqa: BLE001
+        pass
+
     queue_items = []
     for case_id, (r, payload) in latest_by_case.items():
         lawyer = payload.get("lawyer_result") or {}
@@ -134,6 +142,12 @@ def approve(case_id: str, body: ApproveRequest,
         raise DomainError(f"编排恢复失败: {e}", code="RESUME_FAILED")
 
     delivery = result.get("delivery_result") or {}
+    try:
+        from backend.app.metrics import PIPELINE_OUTCOME
+
+        PIPELINE_OUTCOME.labels("delivered" if delivery.get("delivery_id") else "rejected").inc()
+    except Exception:  # noqa: BLE001
+        pass
     return {
         "case_id": case_id,
         "action": body.action,
@@ -184,6 +198,17 @@ def start_case(body: StartRequest, user: User = Depends(require_perms("case:writ
     }
     compiled = get_compiled_graph()
     result = compiled.invoke(state, config={"configurable": {"thread_id": f"case-{case_id}"}})
+    try:
+        from backend.app.metrics import PIPELINE_DURATION, PIPELINE_OUTCOME
+
+        import time as _t
+
+        PIPELINE_OUTCOME.labels(
+            "awaiting_lawyer" if "__interrupt__" in result
+            else "degraded" if result.get("degraded_to_human") else "in_progress"
+        ).inc()
+    except Exception:  # noqa: BLE001
+        pass
     return {
         "case_id": case_id,
         "degraded": result.get("degraded_to_human", False),

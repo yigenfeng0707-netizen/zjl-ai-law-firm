@@ -76,3 +76,82 @@ groups:
           severity: P2
         annotations:
           summary: "模型调用成本 1 小时内超过 50 元"
+
+  - name: zjl-p1-business
+    interval: 30s
+    rules:
+      # P1：待审批队列堆积（>3 件持续 10 分钟）
+      - alert: QueueBacklog
+        expr: zjl_queue_depth > 3
+        for: 10m
+        labels:
+          severity: P1
+        annotations:
+          summary: "待律师终审队列堆积"
+          description: "当前 {{ $value }} 件案件等待终审，超过 10 分钟未消化"
+
+      # P1：Agent 连续失败（失败率 > 20%，5 分钟窗口）
+      - alert: AgentFailureRate
+        expr: |
+          sum(rate(zjl_agent_runs_total{status="failed"}[5m])) by (agent)
+          /
+          sum(rate(zjl_agent_runs_total[5m])) by (agent)
+          > 0.2
+        for: 5m
+        labels:
+          severity: P1
+        annotations:
+          summary: "Agent {{ $labels.agent }} 失败率超 20%"
+          description: "触发失败安全降级人工，请检查依赖（模型/网络/知识库）"
+
+      # P1：熔断打开
+      - alert: CircuitOpen
+        expr: zjl_circuit_open == 1
+        for: 1m
+        labels:
+          severity: P1
+        annotations:
+          summary: "Agent {{ $labels.agent }} 熔断打开"
+          description: "连续失败达阈值，已自动降级人工"
+
+      # P1：门禁通过率下降（< 80%）
+      - alert: GatePassRateDrop
+        expr: zjl_gate_pass_rate < 0.8
+        for: 10m
+        labels:
+          severity: P1
+        annotations:
+          summary: "质量门禁通过率低于 80%"
+          description: "可能存在系统性质量问题（幻觉/引用错误/泄密），请检查最近案例"
+
+  - name: zjl-p2-general
+    interval: 60s
+    rules:
+      # P2：HTTP 延迟 P95 > 2s
+      - alert: HighLatency
+        expr: |
+          histogram_quantile(0.95, sum(rate(zjl_http_request_seconds_bucket[5m])) by (le, path))
+          > 2
+        for: 10m
+        labels:
+          severity: P2
+        annotations:
+          summary: "接口 {{ $labels.path }} P95 延迟超过 2s"
+
+      # P2：单案成本异常（> 200 元）
+      - alert: CaseCostHigh
+        expr: zjl_case_cost_cny_last > 200
+        for: 5m
+        labels:
+          severity: P2
+        annotations:
+          summary: "最近单案成本 {{ $value }} 元，超过预算阈值"
+
+      # P2：模型档位成本增速异常（> 10 元/小时）
+      - alert: ModelCostBurn
+        expr: rate(zjl_model_cost_cny_total[1h]) * 3600 > 10
+        for: 30m
+        labels:
+          severity: P2
+        annotations:
+          summary: "模型档位 {{ $labels.tier }} 成本燃烧率超 10 元/小时"

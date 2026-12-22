@@ -53,4 +53,7 @@ def health(db: Session = Depends(get_db)):
 def metrics():
     from fastapi import Response
 
-    return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
+    from backend.app.metrics import render_metrics
+
+    content, content_type = render_metrics()
+    return Response(content=content, media_type=content_type)

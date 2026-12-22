@@ -150,6 +150,14 @@ class QAGateAgent(BaseAgent):
              f"未映射术语 {len(unmapped)} 个（转人工澄清）")
 
         failed = [c for c in checks if not c["passed"]]
+        try:
+            from backend.app.metrics import GATE_PASS_RATE, GATE_RESULTS
+
+            for c in checks:
+                GATE_RESULTS.labels(c["gate"], str(c["passed"])).inc()
+            GATE_PASS_RATE.set(round((len(checks) - len(failed)) / len(checks), 4) if checks else 0)
+        except Exception:  # noqa: BLE001
+            pass
         result = {
             "passed": not failed,
             "checks": checks,

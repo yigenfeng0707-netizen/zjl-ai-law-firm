@@ -1,0 +1,81 @@
+{
+  "title": "紫荆莲AI律所 — 生产监控面板",
+  "uid": "zjl-overview",
+  "tags": ["zjl"],
+  "timezone": "browser",
+  "refresh": "30s",
+  "time": { "from": "now-3h", "to": "now" },
+  "panels": [
+    {
+      "id": 1, "type": "stat", "title": "API QPS（5m）",
+      "gridPos": { "x": 0, "y": 0, "w": 6, "h": 4 },
+      "targets": [{ "expr": "sum(rate(zjl_http_requests_total[5m]))" }]
+    },
+    {
+      "id": 2, "type": "stat", "title": "HTTP 错误率 5xx（5m）",
+      "gridPos": { "x": 6, "y": 0, "w": 6, "h": 4 },
+      "targets": [{ "expr": "sum(rate(zjl_http_requests_total{status=~\"5..\"}[5m])) / sum(rate(zjl_http_requests_total[5m]))" }]
+    },
+    {
+      "id": 3, "type": "stat", "title": "待终审队列",
+      "gridPos": { "x": 12, "y": 0, "w": 6, "h": 4 },
+      "targets": [{ "expr": "zjl_queue_depth" }],
+      "fieldConfig": { "defaults": { "thresholds": { "mode": "absolute", "steps": [
+        { "color": "green", "value": null }, { "color": "orange", "value": 3 }, { "color": "red", "value": 5 }
+      ] } } }
+    },
+    {
+      "id": 4, "type": "stat", "title": "最近单案成本（元）",
+      "gridPos": { "x": 18, "y": 0, "w": 6, "h": 4 },
+      "targets": [{ "expr": "zjl_case_cost_cny_last" }],
+      "fieldConfig": { "defaults": { "thresholds": { "mode": "absolute", "steps": [
+        { "color": "green", "value": null }, { "color": "orange", "value": 100 }, { "color": "red", "value": 200 }
+      ] } } }
+    },
+    {
+      "id": 5, "type": "timeseries", "title": "HTTP 延迟 P95（按接口）",
+      "gridPos": { "x": 0, "y": 4, "w": 12, "h": 8 },
+      "targets": [{ "expr": "histogram_quantile(0.95, sum(rate(zjl_http_request_seconds_bucket[5m])) by (le, path))", "legendMode": "list" }]
+    },
+    {
+      "id": 6, "type": "timeseries", "title": "Agent 执行次数（按状态）",
+      "gridPos": { "x": 12, "y": 4, "w": 12, "h": 8 },
+      "targets": [{ "expr": "sum(rate(zjl_agent_runs_total[5m])) by (agent, status)", "legendMode": "list" }]
+    },
+    {
+      "id": 7, "type": "timeseries", "title": "Agent 耗时 P95",
+      "gridPos": { "x": 0, "y": 12, "w": 12, "h": 8 },
+      "targets": [{ "expr": "histogram_quantile(0.95, sum(rate(zjl_agent_seconds_bucket[5m])) by (le, agent))", "legendMode": "list" }]
+    },
+    {
+      "id": 8, "type": "gauge", "title": "质量门禁通过率",
+      "gridPos": { "x": 12, "y": 12, "w": 6, "h": 8 },
+      "targets": [{ "expr": "zjl_gate_pass_rate" }],
+      "fieldConfig": { "defaults": { "min": 0, "max": 1, "thresholds": { "mode": "absolute", "steps": [
+        { "color": "red", "value": null }, { "color": "orange", "value": 0.8 }, { "color": "green", "value": 0.95 }
+      ] } } }
+    },
+    {
+      "id": 9, "type": "timeseries", "title": "模型成本累计（元，按档位）",
+      "gridPos": { "x": 18, "y": 12, "w": 6, "h": 8 },
+      "targets": [{ "expr": "sum(zjl_model_cost_cny_total) by (tier)", "legendMode": "list" }]
+    },
+    {
+      "id": 10, "type": "timeseries", "title": "管道结局（按类型）",
+      "gridPos": { "x": 0, "y": 20, "w": 12, "h": 8 },
+      "targets": [{ "expr": "sum(rate(zjl_pipeline_outcomes_total[10m])) by (outcome)", "legendMode": "list" }]
+    },
+    {
+      "id": 11, "type": "stat", "title": "熔断打开数",
+      "gridPos": { "x": 12, "y": 20, "w": 6, "h": 4 },
+      "targets": [{ "expr": "sum(zjl_circuit_open)" }]
+    },
+    {
+      "id": 12, "type": "stat", "title": "Agent 失败总数（5m）",
+      "gridPos": { "x": 18, "y": 20, "w": 6, "h": 4 },
+      "targets": [{ "expr": "sum(increase(zjl_agent_runs_total{status=\"failed\"}[5m]))" }]
+    }
+  ],
+  "schemaVersion": 39,
+  "version": 1
+}

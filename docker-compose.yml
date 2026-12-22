@@ -101,7 +101,7 @@ services:
     ports:
       - "9090:9090"
     volumes:
-      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/prometheus:/etc/prometheus:ro
       - prometheus-data:/prometheus
     networks: [zjl-net]
 
@@ -116,7 +116,20 @@ services:
       - "3000:3000"
     volumes:
       - grafana-data:/var/lib/grafana
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
     depends_on: [prometheus]
+    networks: [zjl-net]
+
+  # 基础设施指标导出器（SPEC 1.7 全链路监控）
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:latest
+    container_name: zjl-postgres-exporter
+    restart: unless-stopped
+    environment:
+      DATA_SOURCE_NAME: "postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/zjl_law?sslmode=disable"
+    ports:
+      - "9187:9187"
     networks: [zjl-net]
 
 volumes:

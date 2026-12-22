@@ -147,6 +147,13 @@ class BaseAgent:
                 updates = self._run_with_timeout(state, ctx)
                 duration = int((time.perf_counter() - started) * 1000)
                 run.status = "success"
+                try:
+                    from backend.app.metrics import AGENT_LATENCY, AGENT_RUNS
+
+                    AGENT_RUNS.labels(self.name, "success").inc()
+                    AGENT_LATENCY.labels(self.name).observe(duration / 1000)
+                except Exception:  # noqa: BLE001
+                    pass
                 run.result_json = json.dumps(updates, ensure_ascii=False, default=str)
                 run.duration_ms = duration
                 run.finished_at = utcnow()
@@ -173,6 +180,14 @@ class BaseAgent:
         duration = int((time.perf_counter() - started) * 1000)
         run.status = "failed"
         run.error = str(last_err)[:2000] if last_err else "unknown"
+        try:
+            from backend.app.metrics import AGENT_LATENCY, AGENT_RUNS, CIRCUIT_OPEN
+
+            AGENT_RUNS.labels(self.name, "failed").inc()
+            AGENT_LATENCY.labels(self.name).observe(duration / 1000)
+            CIRCUIT_OPEN.labels(self.name).set(1 if get_breaker(self.name).opened_at else 0)
+        except Exception:  # noqa: BLE001
+            pass
         run.duration_ms = duration
         run.finished_at = utcnow()
         ctx.db.commit()

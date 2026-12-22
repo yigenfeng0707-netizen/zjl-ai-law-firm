@@ -15,9 +15,9 @@ alerting:
         - targets: []  # 生产环境接入告警服务器（P0/P1/P2 分级短信+邮件）
 
 scrape_configs:
-  # FastAPI 主服务
+  # FastAPI 主服务（业务指标：HTTP/Agent/门禁/队列/成本）
   - job_name: "zjl-api"
-    metrics_path: /metrics
+    metrics_path: /api/v1/metrics
     static_configs:
       - targets: ["host.docker.internal:8000"]
         labels:
