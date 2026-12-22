@@ -1,0 +1,13 @@
+{
+  "timestamp": "20261222_002319",
+  "levels": [
+    {
+      "level": "A_retrieval",
+      "total": 420,
+      "hit": 420,
+      "recall": 1.0,
+      "seconds": 77.1,
+      "miss_samples": []
+    }
+  ]
+}

@@ -23,6 +23,17 @@ FORCE_MANUAL_KEYWORDS = [
 
 RISK_LEVELS = ["low", "medium", "high", "critical"]
 
+# 风险分级关键词（按严重度从高到低匹配；语义依据：权利灭失/人身自由/重大财产 → critical）
+CRITICAL_KEYWORDS = [
+    "诈骗", "刑事责任", "拘留", "逮捕", "丧失胜诉权", "时效届满", "超过三年",
+    "破产", "并购", "重大资产重组",
+]
+HIGH_KEYWORDS = [
+    "违法解除", "二倍工资", "欺诈", "撤销", "股东", "共同债务",
+    "可得利益", "预期损失", "赔偿金",
+]
+MEDIUM_KEYWORDS = ["解除", "违约", "赔偿", "争议", "催告", "拖欠"]
+
 
 class TriageAgent(BaseAgent):
     name = "TriageAgent"
@@ -54,16 +65,18 @@ class TriageAgent(BaseAgent):
             )
             category = classified.get("category", "其他")
 
-        # 风险等级：规则优先，默认 medium
+        # 风险等级：规则从高到低匹配（语义依据见各关键词表）
         risk_level = "medium"
-        if force_manual_hits:
-            risk_level = "high"
-        elif any(kw in text for kw in ["诈骗", "刑事责任", "拘留", "逮捕"]):
+        if any(kw in text for kw in CRITICAL_KEYWORDS):
             risk_level = "critical"
-        elif any(kw in text for kw in ["解除", "违约", "赔偿", "争议"]):
+        elif any(kw in text for kw in HIGH_KEYWORDS):
+            risk_level = "high"
+        elif any(kw in text for kw in MEDIUM_KEYWORDS):
             risk_level = "medium"
         else:
             risk_level = "low"
+        if force_manual_hits and risk_level != "critical":
+            risk_level = "high"
 
         result = {
             "category": category,

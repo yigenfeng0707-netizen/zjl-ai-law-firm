@@ -59,9 +59,10 @@ def _clean_users(db):
         UserRole,
     )
 
-    for model in (AgentRun, KbChunk, CaseDocument, CaseMember, Case, Client, UserRole, User):
+    for model in (AgentRun, CaseDocument, CaseMember, Case, Client, UserRole, User):
         db.query(model).delete()
-    # PG 审计表为只追加（数据库触发器禁删），仅 SQLite 测试库可清
+    # PG 审计表为只追加（数据库触发器禁删）、知识库为持久种子数据，均跳过清理；仅 SQLite 测试库可清
     if db.get_bind().dialect.name != "postgresql":
         db.query(AuditLog).delete()
+        db.query(KbChunk).delete()
     db.commit()

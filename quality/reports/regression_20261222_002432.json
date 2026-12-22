@@ -1,0 +1,15 @@
+{
+  "timestamp": "20261222_002432",
+  "levels": [
+    {
+      "level": "B_triage",
+      "total": 540,
+      "force_manual_accuracy": 1.0,
+      "risk_level_accuracy": 0.9444,
+      "high_risk_miss": 0,
+      "high_risk_miss_rate": 0.0,
+      "seconds": 0.0,
+      "miss_samples": []
+    }
+  ]
+}

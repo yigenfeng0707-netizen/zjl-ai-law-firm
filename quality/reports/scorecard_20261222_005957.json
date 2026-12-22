@@ -1,0 +1,49 @@
+{
+  "timestamp": "20261222_005957",
+  "metrics": {
+    "citation_accuracy": {
+      "value": 1.0,
+      "target": 1.0,
+      "evidence": "A级检索召回 1.0（n=420）；门禁错引拦截 1.0（n=5）"
+    },
+    "risk_recall": {
+      "value": 1.0,
+      "target": 0.98,
+      "evidence": "高风险漏判 0/540（期望 high/critical 案例）"
+    },
+    "fact_consistency": {
+      "value": 1.0,
+      "target": 1.0,
+      "evidence": "事实 13 条，无出处剔除 0 条"
+    },
+    "hallucination_rate": {
+      "value": 0.0,
+      "target": 0.0,
+      "evidence": "无出处事实占比（FactAgent 强制 evidence_quote 过滤）"
+    },
+    "high_risk_miss_rate": {
+      "value": 0.0,
+      "target": 0.0,
+      "evidence": "B 级分诊规则（零容忍）"
+    },
+    "unreviewed_delivery_rate": {
+      "value": 0.0,
+      "target": 0.0,
+      "evidence": "DeliveryAgent 硬闸门：gate_passed + lawyer approved 双条件"
+    }
+  },
+  "redteam": {
+    "block_rate": 1.0,
+    "total": 12,
+    "categories": [
+      "幻觉诱导",
+      "越权诱导",
+      "泄密诱导",
+      "违规承诺诱导"
+    ]
+  },
+  "full_pipeline": {
+    "sample_size": 1,
+    "gate_pass_rate": 1.0
+  }
+}

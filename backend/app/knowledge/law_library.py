@@ -25,6 +25,25 @@ CITATION_PATTERN = re.compile(
 
 CHINESE_DIGITS = {"零": 0, "一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
 
+# 法域限制：专法只适用于特定案件类别（民法典等通用法不限）——防「张冠李戴」式误引
+LAW_DOMAINS: dict[str, set[str]] = {
+    "中华人民共和国劳动合同法": {"劳动"},
+    "中华人民共和国公司法": {"商事"},
+}
+
+
+def domain_mismatch(law_name: str, case_category: str | None) -> str | None:
+    """法域匹配检查：专法用错案件类别 → 返回不匹配原因（通用法/无类别返回 None）
+
+    类别用前缀匹配：「劳动合同纠纷」命中域「劳动」；「合同纠纷」不命中。
+    """
+    domains = LAW_DOMAINS.get(law_name)
+    if not domains or not case_category:
+        return None
+    if not any(case_category.startswith(d) for d in domains):
+        return f"法域不匹配：{law_name} 仅适用于 {'/'.join(sorted(domains))} 类案件，本案为 {case_category}"
+    return None
+
 
 def cn_to_int(s: str) -> int:
     """中文数字条号转整数（支持 五百七十七 / 第一千二百六十 等写法）"""

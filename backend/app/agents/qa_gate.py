@@ -60,13 +60,29 @@ class QAGateAgent(BaseAgent):
         report = research.get("report", "")
         draft_content = draft.get("content", "")
 
-        # G1 法条引用核验（铁律②）
+        # G1 法条引用核验（铁律②）：存在性 + 时效性 + 法域适用性
         lib = LawLibrary(ctx.db)
         violations = []
+        case_category = (triage.get("category") or state.get("intake_result", {}).get("case_type"))
         for text in (report, draft_content):
             if text:
                 _, v = lib.verify_text_citations(text)
                 violations.extend(v)
+        # 法域适用性：专法用错案件类别（如劳动合同法安到买卖纠纷）同样判违规
+        from backend.app.knowledge.law_library import CITATION_PATTERN, domain_mismatch
+        for text in (report, draft_content):
+            if not text:
+                continue
+            seen = set()
+            for m in CITATION_PATTERN.finditer(text):
+                law = m.group("law")
+                if law in seen:
+                    continue
+                seen.add(law)
+                reason = domain_mismatch(law, case_category)
+                if reason:
+                    from backend.app.knowledge.law_library import CitationCheck
+                    violations.append(CitationCheck(law, f"第{m.group('no')}条", True, "effective", None, None, False, reason))
         gate("G1", "法条引用准确率100%", not violations,
              "; ".join(f"{c.law_name}{c.article_no}:{c.reason}" for c in violations))
 
