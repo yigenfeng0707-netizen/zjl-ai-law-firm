@@ -1,0 +1,21 @@
+const { chromium } = require('playwright-core')
+const path = require('path')
+;(async () => {
+  const browser = await chromium.launch({ executablePath: path.join(process.env.LOCALAPPDATA, 'ms-playwright', 'chromium-1248', 'chrome-win64', 'chrome.exe') })
+  const ctx = await browser.newContext({ viewport: { width: 768, height: 1024 } })
+  const page = await ctx.newPage()
+  page.on('console', m => { if (m.type() === 'error') console.log('CONSOLE_ERR:', m.text().slice(0, 200)) })
+  page.on('pageerror', e => console.log('PAGE_ERR:', String(e).slice(0, 300)))
+  await page.goto('http://localhost:5173/login')
+  const inputs = page.locator('.login input, form input')
+  if (await inputs.count() >= 2) {
+    await inputs.nth(0).fill('lawyer_wb')
+    await inputs.nth(1).fill('Lawyer#2026')
+    await page.click('button:has-text("登录")')
+    await page.waitForTimeout(1500)
+  }
+  await page.goto('http://localhost:5173/pay')
+  await page.waitForTimeout(1500)
+  console.log('body text len:', (await page.textContent('body')).length)
+  await browser.close()
+})()

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from './api'
+import { Header } from './pages'
 
 const TICKET_STATUS: Record<string, string> = {
   open: '待受理', accepted: '处理中', resolved: '已解决待确认', closed: '已关闭', rejected: '已驳回',
@@ -72,6 +73,7 @@ export function Crm() {
 
   return (
     <div>
+      <Header />
       <div className="page">
         <h1>客户关系管理 {stats && <span className="muted">（待处理工单 {stats.open_tickets} · 待回访 {stats.pending_followups}）</span>}</h1>
         <div className="row" style={{ gap: 12, marginBottom: 16 }}>
@@ -157,7 +159,7 @@ export function Pay() {
   const [msg, setMsg] = useState('')
   const [form, setForm] = useState({ subject: '', amount: '' })
   const load = () => api.get<any>('/payment/orders').then(r => setOrders(r.items)).catch(() => {})
-  useEffect(load, [])
+  useEffect(() => { load() }, [])
 
   const create = async (e: React.FormEvent) => {
     e.preventDefault(); setMsg('')
@@ -179,7 +181,9 @@ export function Pay() {
   }
 
   return (
-    <div className="page">
+    <div>
+      <Header />
+      <div className="page">
       <h1>支付订单（支付宝）</h1>
       <form className="card" onSubmit={create} style={{ display: 'grid', gap: 8, maxWidth: 480 }}>
         <input placeholder="科目（如：民事案件代理费）" value={form.subject} onChange={e => setForm({ ...form, subject: e.target.value })} required />
@@ -199,6 +203,7 @@ export function Pay() {
         </div>
       ))}
       <p className="hint">当前为本地模拟模式；正式上线需在 .env 配置支付宝商户密钥（RSA2 自动启用沙箱/生产网关）。</p>
+      </div>
     </div>
   )
 }
@@ -208,13 +213,16 @@ export function Pay() {
 export function Tools() {
   const [tab, setTab] = useState<'ocr' | 'seal'>('ocr')
   return (
-    <div className="page">
+    <div>
+      <Header />
+      <div className="page">
       <h1>工具箱</h1>
       <div className="row" style={{ gap: 12, marginBottom: 16 }}>
         <button className={tab === 'ocr' ? 'link active' : 'link'} onClick={() => setTab('ocr')}>OCR 识别</button>
         <button className={tab === 'seal' ? 'link active' : 'link'} onClick={() => setTab('seal')}>电子签章</button>
       </div>
       {tab === 'ocr' ? <Ocr /> : <Seal />}
+      </div>
     </div>
   )
 }

@@ -71,3 +71,44 @@ body {
 }
 .tabs button.active { background: #fff; font-weight: 600; }
 .approve select { width: auto; }
+
+/* ================= 三端自适应（手机 ≤640 / 平板 ≤1024 / 电脑 >1024） ================= */
+
+/* ---- 平板 ---- */
+@media (max-width: 1024px) {
+  .topbar { gap: 14px; padding: 10px 16px; }
+  .topbar nav { gap: 12px; overflow-x: auto; white-space: nowrap; }
+  .page { max-width: 100%; margin: 16px auto; }
+  .login { width: min(400px, 92vw); }
+}
+
+/* ---- 手机 ---- */
+@media (max-width: 640px) {
+  body { font-size: 13px; }
+  .topbar { flex-wrap: wrap; gap: 8px; padding: 10px 12px; }
+  .topbar .brand { font-size: 14px; flex: 1 1 100%; }
+  .topbar nav { flex: 1 1 100%; gap: 14px; overflow-x: auto; white-space: nowrap; padding-bottom: 2px; -webkit-overflow-scrolling: touch; }
+  .page { margin: 12px auto; padding: 0 12px; }
+  .page h1 { font-size: 18px; }
+  .card { padding: 12px; }
+  .card button { padding: 10px 18px; }  /* 触控目标 ≥44px 高 */
+  /* 卡片内多列信息自动换行，长文本/长编号可断行 */
+  .row { flex-wrap: wrap; gap: 8px; }
+  .row span, .row b { overflow-wrap: anywhere; word-break: break-all; }
+  .tabs { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .tabs button { flex: 0 0 auto; padding: 8px 12px; }
+  .table { display: block; overflow-x: auto; }
+  .login { width: 100%; }
+  .center { padding-top: 48px; }
+  pre { overflow-x: auto; }
+  img { max-width: 100%; height: auto; }
+}
+
+/* 工具箱/CRM 页内的文字按钮 */
+button.link { background: none; border: none; color: #1e3a5f; cursor: pointer; padding: 4px 6px; font-size: inherit; }
+button.link:hover { text-decoration: underline; }
+button.link.active { font-weight: 700; color: #1e3a5f; border-bottom: 2px solid #1e3a5f; }
+
+/* 表单行内控件：按钮不压缩、下拉自适应 */
+.card .row button { flex-shrink: 0; white-space: nowrap; }
+.card .row select { width: auto; flex: 1 1 120px; min-width: 0; }
