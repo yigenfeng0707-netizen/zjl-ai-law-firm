@@ -21,6 +21,9 @@ export function Header() {
       <nav>
         <Link to="/cases">案件列表</Link>
         <Link to="/queue">待办审批</Link>
+        <Link to="/crm">CRM</Link>
+        <Link to="/pay">支付</Link>
+        <Link to="/tools">工具箱</Link>
         <Link to="/progress">客户端查询</Link>
       </nav>
       <button className="link" onClick={() => { clearAuth(); nav('/login') }}>退出</button>

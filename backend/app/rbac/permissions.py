@@ -41,6 +41,14 @@ PERMISSION_CODES: dict[str, str] = {
     "user:manage": "用户管理",
     "role:manage": "角色权限管理",
     "system:admin": "系统管理",
+    # 阶段四：CRM / 支付 / 签章 / OCR
+    "crm:read": "查看客户档案/工单/回访",
+    "crm:write": "创建/编辑客户档案与工单",
+    "crm:followup": "回访任务处理",
+    "payment:read": "查看支付订单",
+    "payment:write": "创建/关闭支付订单",
+    "esign:seal": "电子签章/验签",
+    "ocr:read": "OCR 文字识别",
 }
 
 # ================= 9 大角色权限矩阵 =================
@@ -52,28 +60,36 @@ ROLE_PERMISSIONS: dict[RoleEnum, list[str]] = {
         "case:read", "case:write", "case:assign",
         "client:read", "client:write",
         "audit:read", "compliance:review",
+        "crm:read", "payment:read", "ocr:read",
     ],
     RoleEnum.MANAGING_PARTNER: [
         "case:read", "case:write", "case:assign", "case:approve",
         "client:read", "client:write",
         "audit:read", "compliance:review",
         "draft:read", "draft:review", "draft:deliver",
+        "crm:read", "crm:write", "crm:followup",
+        "payment:read", "esign:seal", "ocr:read",
     ],
     RoleEnum.LAWYER: [
         "case:read", "case:write", "case:approve",
         "draft:read", "draft:review", "draft:deliver",
         "client:read", "client:write",
+        "crm:read", "crm:write", "crm:followup",
+        "payment:read", "esign:seal", "ocr:read",
     ],
     RoleEnum.PARALEGAL: [
         "case:read", "case:write",
         "draft:read",
         "client:read",
+        "crm:read", "crm:write", "crm:followup",
+        "ocr:read",
     ],
     RoleEnum.FINANCE: [
         "finance:read", "finance:write",
         "case:read",
         "client:read",
         "audit:read",
+        "payment:read", "payment:write",
     ],
     RoleEnum.QA: [
         "qa:gate", "qa:config",

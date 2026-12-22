@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { api, isLoggedIn } from './api'
 import { CaseDetail } from './CaseDetail'
 import { Cases, Header, Login } from './pages'
+import { Crm, Pay, Tools } from './tools'
 
 function Queue() {
   const [items, setItems] = useState<any[]>([])
@@ -77,6 +78,9 @@ export default function App() {
         <Route path="/cases" element={<Guard><Cases /></Guard>} />
         <Route path="/queue" element={<Guard><Queue /></Guard>} />
         <Route path="/cases/:caseId" element={<Guard><CaseDetail /></Guard>} />
+        <Route path="/crm" element={<Guard><Crm /></Guard>} />
+        <Route path="/pay" element={<Guard><Pay /></Guard>} />
+        <Route path="/tools" element={<Guard><Tools /></Guard>} />
         <Route path="/progress" element={<ClientProgress />} />
         <Route path="*" element={<Navigate to={isLoggedIn() ? '/cases' : '/login'} replace />} />
       </Routes>

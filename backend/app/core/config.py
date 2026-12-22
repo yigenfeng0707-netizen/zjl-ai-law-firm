@@ -77,6 +77,17 @@ class Settings(BaseSettings):
     # ---- 审计 ----
     audit_retention_days: int = 180
 
+    # ---- 支付宝（阶段四：留空自动 mock 模式；沙箱/生产填商户密钥）----
+    alipay_app_id: str = ""
+    alipay_app_private_key: str = ""  # 应用私钥 PEM
+    alipay_public_key: str = ""       # 支付宝公钥 PEM（验签用）
+    alipay_sandbox: bool = True
+    alipay_mock_token: str = ""       # mock 回调令牌（留空自动派生）
+
+    # ---- 电子签章 ----
+    seal_org_name: str = "紫荆莲律师事务所"
+    seal_no: str = "1101010088888"
+
     # ---- Celery ----
     celery_task_timeout: int = 300
     celery_max_retries: int = 3

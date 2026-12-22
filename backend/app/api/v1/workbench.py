@@ -142,19 +142,30 @@ def approve(case_id: str, body: ApproveRequest,
         raise DomainError(f"编排恢复失败: {e}", code="RESUME_FAILED")
 
     delivery = result.get("delivery_result") or {}
+    delivered = bool(delivery.get("delivery_id"))
+    # CRM 回访自动化：交付成功后自动创建 3 日内回访任务（幂等）
+    followup_id = None
+    if delivered:
+        try:
+            from backend.app.crm.service import create_followup_for_case
+            fup = create_followup_for_case(db, case_id, assigned_to=user.id)
+            followup_id = fup.id
+        except Exception:  # noqa: BLE001 回访失败不阻断交付主流程
+            followup_id = None
     try:
         from backend.app.metrics import PIPELINE_OUTCOME
 
-        PIPELINE_OUTCOME.labels("delivered" if delivery.get("delivery_id") else "rejected").inc()
+        PIPELINE_OUTCOME.labels("delivered" if delivered else "rejected").inc()
     except Exception:  # noqa: BLE001
         pass
     return {
         "case_id": case_id,
         "action": body.action,
-        "delivered": bool(delivery.get("delivery_id")),
+        "delivered": delivered,
         "delivery_id": delivery.get("delivery_id"),
         "case_status": (result.get("caseops_result") or {}).get("case_status"),
         "agents_done": result.get("agents_done", []),
+        "followup_id": followup_id,
     }
 
 

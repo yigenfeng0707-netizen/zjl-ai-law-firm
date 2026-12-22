@@ -466,6 +466,165 @@ class AuditLog(Base):
     )
 
 
+# ================= 阶段四：电子签章验签留痕 =================
+
+class SealRecord(Base):
+    """签章验证记录（INSERT ONLY，验签留痕：谁/何时/哪个文件/哪枚章）"""
+
+    __tablename__ = "seal_records"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: gen_id("seal_"))
+    org_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    seal_no: Mapped[str] = mapped_column(String(64), nullable=False)
+    signer: Mapped[str] = mapped_column(String(64), nullable=False)
+    file_sha256: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    file_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    algorithm: Mapped[str] = mapped_column(String(16), nullable=False, default="SHA256")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+# ================= 阶段四：Alipay 支付订单 =================
+
+class PaymentOrder(TimestampMixin, Base):
+    """支付宝订单（沙箱/模拟模式，正式上线需商户签约换钥）"""
+
+    __tablename__ = "payment_orders"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: gen_id("pay_"))
+    order_no: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    case_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    client_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    subject: Mapped[str] = mapped_column(String(255), nullable=False)
+    amount: Mapped[float] = mapped_column(sa_types.Numeric(12, 2), nullable=False)  # 元
+    status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False, index=True)
+    trade_no: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+# ================= 阶段四：CRM =================
+
+class ClientProfile(TimestampMixin, Base):
+    """客户档案扩展（来源/关注领域/等级/负责人）"""
+
+    __tablename__ = "client_profiles"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: gen_id("prof_"))
+    client_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("clients.id"), unique=True, nullable=False
+    )
+    source_channel: Mapped[str] = mapped_column(String(16), default="other", nullable=False)
+    focus_areas: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON 数组
+    tier: Mapped[str] = mapped_column(String(8), default="C", nullable=False)
+    owner_user_id: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("users.id"), nullable=True, index=True
+    )
+    last_contact_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (Index("ix_crm_profile_owner", "owner_user_id", "tier"),)
+
+
+class ClientContact(Base):
+    """客户联系人（姓名/电话/邮箱涉密加密）"""
+
+    __tablename__ = "client_contacts"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: gen_id("ct_"))
+    client_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("clients.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name_encrypted: Mapped[str] = mapped_column(Text, nullable=False)
+    phone_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    email_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    title: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    is_primary: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
+
+class ClientTimeline(Base):
+    """客户时间线（只追加 + 独立哈希链，PG 触发器禁 UPDATE/DELETE）"""
+
+    __tablename__ = "client_timeline"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: gen_id("tl_"))
+    client_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("clients.id"), nullable=False, index=True
+    )
+    event_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    content_encrypted: Mapped[str] = mapped_column(Text, nullable=False)
+    actor_id: Mapped[str | None] = mapped_column(String(64), ForeignKey("users.id"), nullable=True)
+    prev_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    record_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class Ticket(TimestampMixin, Base):
+    """客服工单（状态机：open→accepted→resolved→closed / open→rejected）"""
+
+    __tablename__ = "tickets"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: gen_id("tkt_"))
+    ticket_no: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    client_id: Mapped[str] = mapped_column(String(64), ForeignKey("clients.id"), nullable=False, index=True)
+    case_id: Mapped[str | None] = mapped_column(String(64), ForeignKey("cases.id"), nullable=True, index=True)
+    type: Mapped[str] = mapped_column(String(16), nullable=False)  # consult/complaint/service
+    status: Mapped[str] = mapped_column(String(16), default="open", nullable=False, index=True)
+    priority: Mapped[str] = mapped_column(String(8), default="mid", nullable=False)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    description_encrypted: Mapped[str] = mapped_column(Text, nullable=False)
+    assigned_to: Mapped[str | None] = mapped_column(String(64), ForeignKey("users.id"), nullable=True, index=True)
+    created_by: Mapped[str] = mapped_column(String(64), ForeignKey("users.id"), nullable=False)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (Index("ix_tickets_status_type", "status", "type"),)
+
+
+class TicketEvent(Base):
+    """工单流转事件（审计用，谁在何时做了什么）"""
+
+    __tablename__ = "ticket_events"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: gen_id("tev_"))
+    ticket_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("tickets.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    from_status: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    to_status: Mapped[str] = mapped_column(String(16), nullable=False)
+    action: Mapped[str] = mapped_column(String(32), nullable=False)
+    comment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    actor_id: Mapped[str | None] = mapped_column(String(64), ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class Followup(TimestampMixin, Base):
+    """回访任务（结案自动创建，3 日内跟进）"""
+
+    __tablename__ = "followups"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: gen_id("fup_"))
+    client_id: Mapped[str] = mapped_column(String(64), ForeignKey("clients.id"), nullable=False, index=True)
+    case_id: Mapped[str] = mapped_column(String(64), ForeignKey("cases.id"), unique=True, nullable=False)
+    assigned_to: Mapped[str | None] = mapped_column(String(64), ForeignKey("users.id"), nullable=True, index=True)
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False, index=True)
+
+
+class FollowupRecord(Base):
+    """回访记录（满意度 1-5 分）"""
+
+    __tablename__ = "followup_records"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: gen_id("fur_"))
+    followup_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("followups.id", ondelete="CASCADE"), unique=True, nullable=False
+    )
+    method: Mapped[str] = mapped_column(String(16), nullable=False)  # phone/wechat/visit
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    satisfaction_score: Mapped[int] = mapped_column(Integer, nullable=False)
+    recorded_by: Mapped[str | None] = mapped_column(String(64), ForeignKey("users.id"), nullable=True)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
 # ================= 模型迁移说明 =================
 # 初始迁移由 alembic 生成；pgvector 类型与 INSERT ONLY 触发器在迁移中处理
 # （保证 SQLite 单测环境可降级运行）
