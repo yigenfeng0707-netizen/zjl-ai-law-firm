@@ -1,0 +1,73 @@
+/* 紫荆莲律师工作台 — 简洁专业风格 */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+  background: #f5f6f8; color: #1f2937; font-size: 14px;
+}
+.topbar {
+  display: flex; align-items: center; gap: 24px;
+  background: #1e3a5f; color: #fff; padding: 12px 24px;
+}
+.topbar .brand { font-weight: 700; font-size: 15px; }
+.topbar nav { display: flex; gap: 16px; flex: 1; }
+.topbar a { color: #cbd5e1; text-decoration: none; }
+.topbar a:hover { color: #fff; }
+.topbar .link { background: none; border: none; color: #94a3b8; cursor: pointer; }
+
+.page { max-width: 960px; margin: 24px auto; padding: 0 16px; }
+.page h1 { font-size: 20px; margin-bottom: 8px; }
+.page h2 { font-size: 16px; margin: 20px 0 8px; }
+.page h3 { font-size: 15px; margin-bottom: 8px; }
+.page h4 { font-size: 14px; margin: 12px 0 6px; }
+
+.card {
+  background: #fff; border: 1px solid #e5e7eb; border-radius: 8px;
+  padding: 16px; margin-bottom: 12px;
+}
+.card input, .card textarea, .card select {
+  width: 100%; padding: 8px 10px; margin: 6px 0;
+  border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;
+}
+.card button {
+  background: #1e3a5f; color: #fff; border: none; border-radius: 6px;
+  padding: 8px 20px; cursor: pointer; font-size: 14px;
+}
+.card button:disabled { background: #94a3b8; }
+.card button:hover:not(:disabled) { background: #2c5282; }
+
+.center { display: flex; justify-content: center; padding-top: 80px; }
+.login { width: 360px; display: flex; flex-direction: column; }
+.login h2 { margin-bottom: 12px; }
+
+.row { display: flex; align-items: center; gap: 12px; color: inherit; text-decoration: none; }
+.row:hover { border-color: #1e3a5f; }
+.muted { color: #6b7280; }
+.small { font-size: 12px; }
+.hint { color: #6b7280; margin-top: 8px; }
+.error { color: #b91c1c; margin-top: 8px; }
+
+.badge {
+  color: #fff; border-radius: 10px; padding: 2px 10px;
+  font-size: 12px; font-weight: 600; display: inline-block;
+}
+
+.table { width: 100%; border-collapse: collapse; }
+.table th, .table td { text-align: left; padding: 8px 6px; border-bottom: 1px solid #f0f0f0; }
+.table th { color: #6b7280; font-weight: 500; font-size: 13px; }
+
+.timeline { list-style: none; }
+.timeline li { padding: 8px 0; border-left: 2px solid #1e3a5f; padding-left: 16px; margin-left: 8px; }
+
+.report {
+  white-space: pre-wrap; background: #f9fafb; border: 1px solid #f0f0f0;
+  border-radius: 6px; padding: 12px; font-size: 13px; line-height: 1.8;
+  font-family: inherit;
+}
+
+.tabs { display: flex; gap: 4px; margin: 16px 0 0; }
+.tabs button {
+  background: #e5e7eb; color: #374151; border: none;
+  padding: 8px 16px; cursor: pointer; border-radius: 6px 6px 0 0;
+}
+.tabs button.active { background: #fff; font-weight: 600; }
+.approve select { width: auto; }

@@ -13,7 +13,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
-from backend.app.api.v1 import audit, auth, cases, health
+from backend.app.api.v1 import audit, auth, cases, health, workbench
 from backend.app.core.config import get_settings
 from backend.app.middleware import RequestContextMiddleware
 
@@ -78,6 +78,7 @@ def create_app() -> FastAPI:
     app.include_router(cases.router, prefix=api_prefix)
     app.include_router(audit.router, prefix=api_prefix)
     app.include_router(health.router, prefix=api_prefix)
+    app.include_router(workbench.router, prefix=api_prefix)
 
     # ---- 全局异常映射（领域错误 → 正确 HTTP 状态）----
     from fastapi import HTTPException, Request as _Req

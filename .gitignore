@@ -47,3 +47,5 @@ pgdata/
 # ==== 日志 ====
 *.log
 logs/
+frontend/node_modules/
+frontend/dist/

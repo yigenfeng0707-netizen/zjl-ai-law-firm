@@ -28,19 +28,24 @@ class OntologyAgent(BaseAgent):
         intake = state.get("intake_result") or {}
         fact = state.get("fact_result") or {}
 
-        # 候选术语：当事人、案由、诉求关键词、事实主体/行为
+        # 候选术语：只取短语级候选（≤15 字符），整句/长描述不进映射（映射目标是术语不是句子）
         candidates: set[str] = set()
+        raw_candidates: set[str] = set()
         for p in intake.get("parties", []) or []:
-            candidates.add(p)
+            raw_candidates.add(p)
         if intake.get("case_type"):
-            candidates.add(intake["case_type"])
+            raw_candidates.add(intake["case_type"])
         for d in intake.get("demands", []) or []:
-            candidates.add(d)
+            raw_candidates.add(d)
         for f in fact.get("facts", []) or []:
             if f.get("subject"):
-                candidates.add(f["subject"])
+                raw_candidates.add(f["subject"])
             if f.get("action"):
-                candidates.add(f["action"])
+                raw_candidates.add(f["action"])
+        for t in raw_candidates:
+            t = (t or "").strip()
+            if t and len(t) <= 15:
+                candidates.add(t)
 
         # LLM 召回标准化术语（仅候选，最终以本体库命中为准）
         if candidates:
