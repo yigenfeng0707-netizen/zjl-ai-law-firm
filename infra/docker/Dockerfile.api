@@ -3,14 +3,17 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
-# 系统依赖（psycopg 编译/运行）
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# 系统依赖（psycopg 编译/运行）；apt 走阿里云镜像源（海外源国内拉取慢）
+RUN sed -i 's|deb.debian.org|mirrors.aliyun.com|g' /etc/apt/sources.list.d/debian.sources \
+    && apt-get update && apt-get install -y --no-install-recommends \
     build-essential libpq-dev curl \
     && rm -rf /var/lib/apt/lists/*
 
-# 先装依赖（利用 Docker 层缓存）
+# 先装依赖（利用 Docker 层缓存；PIP_INDEX_URL 可覆盖为国内镜像）
+ARG PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
 COPY pyproject.toml README.md ./
-RUN pip install --no-cache-dir -U pip && pip install --no-cache-dir -e .
+RUN pip install --no-cache-dir -U pip -i ${PIP_INDEX_URL} \
+    && pip install --no-cache-dir -e . -i ${PIP_INDEX_URL}
 
 COPY backend backend
 COPY orchestrator orchestrator

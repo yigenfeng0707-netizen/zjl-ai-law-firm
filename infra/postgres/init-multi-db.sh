@@ -3,7 +3,7 @@
 set -e
 set -u
 
-psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" <<-EOSQL
+psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres <<-EOSQL
     CREATE DATABASE zjl_audit;
     GRANT ALL PRIVILEGES ON DATABASE zjl_audit TO $POSTGRES_USER;
 EOSQL
