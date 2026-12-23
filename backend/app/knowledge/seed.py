@@ -421,8 +421,9 @@ def seed_knowledge(db: Session) -> dict:
             db.add(pre)
             db.flush()
             stats["precedents"] += 1
-            rag.upsert_chunk(source_type="precedent", source_id=pre.id, chunk_text=f"【{item['case_no']}】{item['title']}：{item['summary']}")
-            stats["chunks"] += 1
+        # 向量块每次 seed 都 upsert（切换 embedding 端点后重跑种子即可刷新向量）
+        rag.upsert_chunk(source_type="precedent", source_id=pre.id, chunk_text=f"【{item['case_no']}】{item['title']}：{item['summary']}")
+        stats["chunks"] += 1
 
     for item in TEMPLATES:
         exists = db.execute(select(DocTemplate).where(DocTemplate.code == item["code"])).scalar_one_or_none()
@@ -444,11 +445,12 @@ def seed_knowledge(db: Session) -> dict:
             db.add(rule)
             db.flush()
             stats["risk_rules"] += 1
-            rag.upsert_chunk(
-                source_type="risk_rule", source_id=rule.id,
-                chunk_text=f"【{item['name']}】{item['pattern']} → {item['suggestion']}",
-            )
-            stats["chunks"] += 1
+        # 向量块每次 seed 都 upsert（切换 embedding 端点后重跑种子即可刷新向量）
+        rag.upsert_chunk(
+            source_type="risk_rule", source_id=rule.id,
+            chunk_text=f"【{item['name']}】{item['pattern']} → {item['suggestion']}",
+        )
+        stats["chunks"] += 1
 
     db.commit()
     logger.info("knowledge_seeded", **stats)
