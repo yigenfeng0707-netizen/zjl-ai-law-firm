@@ -63,6 +63,10 @@ class Settings(BaseSettings):
     llm_mid_key: str = ""
     llm_high_base: str = ""
     llm_high_key: str = ""
+    # 兜底网关（国家超算中心 SCNet，Anthropic 兼容协议）：主网关失败/未配置时切换
+    llm_fallback_base: str = ""
+    llm_fallback_key: str = ""
+    llm_fallback_model: str = "SCNet-Max"
     llm_private_enabled: bool = False
     llm_private_base: str = "http://localhost:11434/v1"
     llm_private_model: str = "qwen2.5:14b"

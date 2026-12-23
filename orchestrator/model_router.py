@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import enum
 import json
+import logging
 import time
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -21,6 +22,8 @@ from typing import Any, Protocol
 import httpx
 
 from backend.app.core.config import get_settings
+
+logger = logging.getLogger(__name__)
 
 
 class Complexity(str, enum.Enum):
@@ -71,6 +74,60 @@ class OpenAICompatibleClient:
                 data = resp.json()
                 data["_meta"] = {"tier": self.config.tier, "latency_ms": round(latency_ms, 1), "model": self.config.model}
                 return data
+            except httpx.HTTPStatusError as e:
+                last_err = e
+                if e.response.status_code not in (429, 502, 503, 504) or attempt == 2:
+                    raise
+                time.sleep(2.0 * (2 ** attempt))
+        raise last_err  # pragma: no cover
+
+
+class AnthropicCompatibleClient:
+    """Anthropic 兼容客户端（国家超算中心 SCNet 等的 /v1/messages 端点）"""
+
+    def __init__(self, config: ModelConfig, timeout: float = 300.0):
+        self.config = config
+        self._timeout = timeout
+
+    def chat(self, messages: list[dict], **kwargs) -> dict:
+        url = self.config.api_base.rstrip("/")
+        headers = {
+            "x-api-key": self.config.api_key,
+            "anthropic-version": "2023-06-01",
+            "content-type": "application/json",
+        }
+        payload = {
+            "model": self.config.model,
+            "messages": messages,
+            "max_tokens": int(kwargs.pop("max_tokens", 8192)),
+        }
+        for k in ("temperature", "top_p"):
+            if k in kwargs:
+                payload[k] = kwargs[k]
+        started = time.perf_counter()
+        last_err: Exception | None = None
+        for attempt in range(3):  # 429/5xx 退避重试（网关限流保护）
+            try:
+                with httpx.Client(timeout=self._timeout) as client:
+                    resp = client.post(url, json=payload, headers=headers)
+                if resp.status_code == 429 or resp.status_code >= 500:
+                    resp.raise_for_status()
+                latency_ms = (time.perf_counter() - started) * 1000
+                data = resp.json()
+                text = "".join(
+                    b.get("text", "")
+                    for b in data.get("content", [])
+                    if isinstance(b, dict)
+                )
+                return {
+                    "choices": [{"message": {"role": "assistant", "content": text}}],
+                    "_meta": {
+                        "tier": self.config.tier,
+                        "latency_ms": round(latency_ms, 1),
+                        "model": self.config.model,
+                        "provider": "anthropic",
+                    },
+                }
             except httpx.HTTPStatusError as e:
                 last_err = e
                 if e.response.status_code not in (429, 502, 503, 504) or attempt == 2:
@@ -143,6 +200,23 @@ class ModelRouter:
         client_cls = MockLLMClient if (self._force_mock and not s.is_production) else OpenAICompatibleClient
         return cfg, client_cls
 
+    def _fallback_config(self, sensitivity: Sensitivity) -> tuple[ModelConfig, type[LLMClient]] | None:
+        """兜底配置：主网关失败时切换国家超算中心（仅限公域任务）"""
+        s = self.settings
+        if sensitivity == Sensitivity.SECRET:
+            return None  # 铁律⑥：涉密任务禁止公域兜底
+        if not (s.llm_fallback_base and s.llm_fallback_key):
+            return None
+        return (
+            ModelConfig(
+                tier="fallback",
+                model=s.llm_fallback_model,
+                api_base=s.llm_fallback_base,
+                api_key=s.llm_fallback_key,
+            ),
+            AnthropicCompatibleClient,
+        )
+
     def complete(
         self,
         prompt: str,
@@ -159,7 +233,33 @@ class ModelRouter:
             messages.append({"role": "system", "content": system})
         messages.append({"role": "user", "content": prompt})
         client = client_cls(cfg)
-        data = client.chat(messages, **kwargs)
+        try:
+            data = client.chat(messages, **kwargs)
+        except Exception as e:
+            # 主网关失败 → 切换国家超算中心兜底（涉密任务不走公域兜底）
+            fb = self._fallback_config(sensitivity)
+            if fb is None:
+                raise
+            fb_cfg, fb_cls = fb
+            logger.warning(
+                "llm_primary_failed_fallback tier=%s model=%s error=%.200s fallback_model=%s",
+                cfg.tier,
+                cfg.model,
+                str(e)[:200],
+                fb_cfg.model,
+            )
+            data = fb_cls(fb_cfg).chat(messages, **kwargs)
+            meta = data.get("_meta", {})
+            meta.update(
+                {
+                    "tier": "fallback",
+                    "fallback": True,
+                    "fallback_from": cfg.tier,
+                    "fallback_model": fb_cfg.model,
+                    "fallback_error": str(e)[:200],
+                }
+            )
+            data["_meta"] = meta
         content = data["choices"][0]["message"]["content"]
         return {"content": content, "meta": data.get("_meta", {})}
 

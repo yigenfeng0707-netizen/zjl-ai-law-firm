@@ -69,3 +69,71 @@ class TestRouting:
         router = ModelRouter(settings=s, mock=True)
         result = router.complete("任意", complexity=Complexity.MID)
         assert "不产生任何法律结论" in result["content"]
+
+
+class TestFallback:
+    def test_fallback_used_when_primary_fails(self, monkeypatch):
+        s = _Settings(
+            llm_api_base="https://api.example.com/v1",
+            llm_api_key="sk-test",
+            llm_fallback_base="https://api.scnet.cn/api/llm/anthropic/v1/messages",
+            llm_fallback_key="sk-scnet",
+            llm_fallback_model="SCNet-Max",
+        )
+        router = ModelRouter(settings=s)
+
+        def boom(self, messages, **kw):
+            raise RuntimeError("primary gateway down")
+
+        monkeypatch.setattr(
+            "orchestrator.model_router.OpenAICompatibleClient.chat", boom
+        )
+        captured: dict = {}
+
+        def fallback_chat(self, messages, **kw):
+            captured["messages"] = messages
+            return {
+                "choices": [{"message": {"role": "assistant", "content": "兜底成功"}}],
+                "_meta": {"model": "SCNet-Max"},
+            }
+
+        monkeypatch.setattr(
+            "orchestrator.model_router.AnthropicCompatibleClient.chat", fallback_chat
+        )
+        result = router.complete("风险分析", complexity=Complexity.HIGH)
+        assert result["content"] == "兜底成功"
+        assert result["meta"]["fallback"] is True
+        assert result["meta"]["fallback_model"] == "SCNet-Max"
+        assert result["meta"]["fallback_from"] == "high"
+        assert captured["messages"][-1]["content"] == "风险分析"
+
+    def test_fallback_skipped_for_secret(self, monkeypatch):
+        s = _Settings(
+            llm_api_base="https://api.example.com/v1",
+            llm_api_key="sk-test",
+            llm_private_enabled=True,
+            llm_fallback_base="https://api.scnet.cn/api/llm/anthropic/v1/messages",
+            llm_fallback_key="sk-scnet",
+        )
+        router = ModelRouter(settings=s, mock=True)
+        cfg, _ = router._resolve(Complexity.HIGH, Sensitivity.SECRET)
+        assert cfg.private is True
+        assert router._fallback_config(Sensitivity.SECRET) is None
+
+    def test_no_fallback_when_unconfigured(self, monkeypatch):
+        s = _Settings(
+            llm_api_base="https://api.example.com/v1",
+            llm_api_key="sk-test",
+            llm_fallback_base="",
+            llm_fallback_key="",
+        )
+        router = ModelRouter(settings=s)
+
+        def boom(self, messages, **kw):
+            raise RuntimeError("primary gateway down")
+
+        monkeypatch.setattr(
+            "orchestrator.model_router.OpenAICompatibleClient.chat", boom
+        )
+        with pytest.raises(RuntimeError):
+            router.complete("任务", complexity=Complexity.LOW)
