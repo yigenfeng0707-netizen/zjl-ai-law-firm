@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from backend.app.api.v1.deps import get_current_user, require_perms
+from backend.app.api.v1.deps import ensure_lawyer_approved, get_current_user, require_perms
 from backend.app.core.utils import DomainError, gen_id
 from backend.app.db.session import get_db
 from backend.app.models import AgentRun, Case, User
@@ -119,6 +119,7 @@ class ApproveRequest(BaseModel):
 def approve(case_id: str, body: ApproveRequest,
             user: User = Depends(require_perms("case:approve")),
             db: Session = Depends(get_db)):
+    ensure_lawyer_approved(user)  # 待复核律师不能终审
     if body.action not in ("approved", "rejected"):
         raise DomainError("非法终审动作", code="INVALID_ACTION")
     if body.action == "rejected" and not body.comments.strip():
@@ -177,6 +178,7 @@ class StartRequest(BaseModel):
 @router.post("/workbench/cases/start", summary="发起案件编排（真实 LLM 管道，至律师终审暂停）")
 def start_case(body: StartRequest, user: User = Depends(require_perms("case:write")),
                db: Session = Depends(get_db)):
+    ensure_lawyer_approved(user)  # 待复核律师不能接案
     case_id = gen_id("case_")
     trace_id = gen_id("trc_")
 

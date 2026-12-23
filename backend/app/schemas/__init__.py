@@ -8,10 +8,11 @@ from pydantic import BaseModel, EmailStr, Field
 
 
 class RegisterRequest(BaseModel):
-    username: str = Field(min_length=3, max_length=64)
+    username: str | None = Field(None, min_length=3, max_length=64, description="不传则默认用邮箱作为用户名")
     password: str = Field(min_length=8, max_length=128)
     email: EmailStr
-    role_codes: list[str] = Field(default_factory=list, description="角色编码列表（注册仅允许 client/paralegal）")
+    role_codes: list[str] = Field(default_factory=list, description="角色编码列表（自注册仅允许 client/paralegal/lawyer）")
+    license_no: str | None = Field(None, min_length=6, max_length=30, description="律师执业证号；传了才允许自注册律师角色")
 
 
 class LoginRequest(BaseModel):

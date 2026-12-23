@@ -39,6 +39,16 @@ def require_perms(*codes: str):
     return dependency
 
 
+def ensure_lawyer_approved(user: User) -> None:
+    """律师注册复核门禁：待复核/被驳回的律师不能接案（发起编排）与终审。
+
+    仅拦截显式 pending/rejected；None（非律师或历史账号）与 approved 均放行。
+    """
+    if user.review_status in ("pending", "rejected"):
+        reason = "待主任复核" if user.review_status == "pending" else "复核未通过"
+        raise PermissionDeniedError(f"账号{reason}，复核通过前无法接案")
+
+
 def optional_case_member(*, write: bool = False, approve: bool = False):
     """行级权限守卫工厂：resource_id 由路径参数提供（key 可配置）"""
 

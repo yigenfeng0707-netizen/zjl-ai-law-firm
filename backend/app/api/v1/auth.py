@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import re
+
 from fastapi import APIRouter, Depends, Request
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from backend.app.audit.service import write_audit
@@ -38,21 +40,38 @@ router = APIRouter(prefix="/auth", tags=["认证"])
 
 # 注册允许的角色（管理员手动配其他角色）
 SELF_REGISTER_ROLES = {RoleEnum.CLIENT.value, RoleEnum.PARALEGAL.value}
+# 律师自注册：必须提供执业证号（SPEC 合规：执业证号加密存储，先注册后由管理员复核）
+LAWYER_SELF_REGISTER = {RoleEnum.LAWYER.value}
+
+# 律师执业证号：17 位数字（司法部统一编码），放宽到 6-30 位数字/字母/连字符兼容历史证号
+_LICENSE_NO_RE = re.compile(r"^[0-9A-Za-z\-]{6,30}$")
 
 
 @router.post("/register", response_model=TokenResponse, summary="用户注册")
 def register(body: RegisterRequest, request: Request, db: Session = Depends(get_db)):
-    if db.execute(select(User).where(User.username == body.username)).first():
+    username = body.username or body.email  # 律师注册只填邮箱时，用户名默认取邮箱
+    if db.execute(select(User).where(User.username == username)).first():
         raise DomainError("用户名已存在", code="USERNAME_TAKEN")
     if db.execute(select(User).where(User.email == body.email)).first():
         raise DomainError("邮箱已注册", code="EMAIL_TAKEN")
 
     codes = [c for c in body.role_codes if c in SELF_REGISTER_ROLES] or [RoleEnum.CLIENT.value]
+    license_no = (body.license_no or "").strip()
+    want_lawyer = any(c in LAWYER_SELF_REGISTER for c in body.role_codes)
+    if want_lawyer:
+        if not license_no:
+            raise DomainError("律师注册必须填写执业证号", code="LICENSE_NO_REQUIRED")
+        if not _LICENSE_NO_RE.match(license_no):
+            raise DomainError("执业证号格式不正确（6-30 位数字/字母/连字符）", code="LICENSE_NO_INVALID")
+        codes = [RoleEnum.LAWYER.value]
+
     user = User(
-        username=body.username,
+        username=username,
         email=body.email,
         password_hash=hash_password(body.password),
-        real_name_encrypted=encrypt_field(body.username),  # 实名信息由后台补录
+        real_name_encrypted=encrypt_field(username),  # 实名信息由后台补录
+        license_no_encrypted=encrypt_field(license_no) if license_no else None,
+        review_status="pending" if want_lawyer else None,  # 律师自注册待主任复核
     )
     db.add(user)
     db.flush()
@@ -69,7 +88,7 @@ def register(body: RegisterRequest, request: Request, db: Session = Depends(get_
         db, trace_id=request.state.trace_id, actor_id=user.id, actor_role=roles[0] if roles else None,
         action="USER_REGISTER", resource_type="user", resource_id=user.id,
         ip=request.client.host if request.client else None,
-        detail={"username": body.username, "roles": roles},
+        detail={"username": username, "roles": roles, "lawyer_self_registered": want_lawyer},
     )
     return TokenResponse(access_token=access, refresh_token=refresh, csrf_token=issue_csrf_token(user.id))
 
@@ -77,7 +96,10 @@ def register(body: RegisterRequest, request: Request, db: Session = Depends(get_
 @router.post("/login", response_model=TokenResponse, summary="登录（含失败锁定）")
 def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
     check_lock(body.username)  # 已锁定直接拒绝，且不泄露用户是否存在
-    user = db.execute(select(User).where(User.username == body.username)).scalar_one_or_none()
+    # 支持用户名或邮箱登录（律师注册默认用邮箱作为用户名）
+    user = db.execute(
+        select(User).where(or_(User.username == body.username, User.email == body.username))
+    ).scalar_one_or_none()
 
     ok = False
     if user and user.is_active:
@@ -151,4 +173,5 @@ def me(request: Request, db: Session = Depends(get_db)):
         "real_name_masked": mask_name(decrypt_field(user.real_name_encrypted) or ""),
         "roles": roles,
         "is_active": user.is_active,
+        "review_status": user.review_status,
     }

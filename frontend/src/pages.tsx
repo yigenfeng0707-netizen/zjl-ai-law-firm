@@ -21,6 +21,7 @@ export function Header() {
       <nav>
         <Link to="/cases">案件列表</Link>
         <Link to="/queue">待办审批</Link>
+        <Link to="/review">律师复核</Link>
         <Link to="/crm">CRM</Link>
         <Link to="/pay">支付</Link>
         <Link to="/tools">工具箱</Link>
@@ -33,36 +34,77 @@ export function Header() {
 }
 
 export function Login() {
+  const [mode, setMode] = useState<'login' | 'register'>('login')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
+  const [email, setEmail] = useState('')
+  const [licenseNo, setLicenseNo] = useState('')
   const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
   const nav = useNavigate()
 
   useEffect(() => { if (isLoggedIn()) nav('/cases') })
 
+  const saveAuth = (b: { access_token: string; refresh_token: string; csrf_token: string }) => {
+    localStorage.setItem('access_token', b.access_token)
+    localStorage.setItem('refresh_token', b.refresh_token)
+    localStorage.setItem('csrf_token', b.csrf_token)
+    nav('/cases')
+  }
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     setErr('')
+    setBusy(true)
     try {
-      const b = await api.post('/auth/login', { username, password })
-      localStorage.setItem('access_token', b.access_token)
-      localStorage.setItem('refresh_token', b.refresh_token)
-      localStorage.setItem('csrf_token', b.csrf_token)
-      nav('/cases')
+      if (mode === 'login') {
+        const b = await api.post('/auth/login', { username, password })
+        saveAuth(b)
+      } else {
+        if (!/^\S+@\S+\.\S+$/.test(email)) { setErr('请输入正确的邮箱地址'); return }
+        if (licenseNo.trim().length < 6) { setErr('请输入正确的执业证号'); return }
+        if (password.length < 8) { setErr('密码至少 8 位'); return }
+        const b = await api.post('/auth/register', {
+          email, password, license_no: licenseNo.trim(), role_codes: ['lawyer'],
+        })
+        saveAuth(b)
+      }
     } catch (e: any) {
       setErr(e.message)
+    } finally {
+      setBusy(false)
     }
   }
 
   return (
     <div className="center">
       <form className="card login" onSubmit={submit}>
-        <h2>律师工作台登录</h2>
-        <input placeholder="用户名" value={username} onChange={e => setUsername(e.target.value)} />
-        <input placeholder="密码" type="password" value={password} onChange={e => setPassword(e.target.value)} />
-        {err && <p className="error">{err}</p>}
-        <button type="submit">登录</button>
-        <p className="hint"><Link to="/legal">服务协议与隐私政策</Link></p>
+        {mode === 'login' ? (
+          <>
+            <h2>律师工作台登录</h2>
+            <input placeholder="用户名 / 邮箱" value={username} onChange={e => setUsername(e.target.value)} />
+            <input placeholder="密码" type="password" value={password} onChange={e => setPassword(e.target.value)} />
+            {err && <p className="error">{err}</p>}
+            <button type="submit" disabled={busy}>登录</button>
+            <p className="hint">
+              执业律师没有账号？{' '}
+              <a href="#" onClick={e => { e.preventDefault(); setErr(''); setMode('register') }}>律师注册</a>
+              {' · '}<Link to="/legal">服务协议与隐私政策</Link>
+            </p>
+          </>
+        ) : <>
+          <h2>律师注册</h2>
+          <input placeholder="邮箱（作为登录账号）" value={email} onChange={e => setEmail(e.target.value)} />
+          <input placeholder="执业证号" value={licenseNo} onChange={e => setLicenseNo(e.target.value)} />
+          <input placeholder="密码（至少 8 位）" type="password" value={password} onChange={e => setPassword(e.target.value)} />
+          {err && <p className="error">{err}</p>}
+          <button type="submit" disabled={busy}>{busy ? '注册中…' : '注册并登录'}</button>
+          <p className="hint">
+            已有账号？{' '}
+            <a href="#" onClick={e => { e.preventDefault(); setErr(''); setMode('login') }}>返回登录</a>
+            {' · '}<Link to="/legal">服务协议与隐私政策</Link>
+          </p>
+        </>}
       </form>
     </div>
   )
@@ -73,6 +115,7 @@ export function Cases() {
   const [description, setDescription] = useState('')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
+  const [reviewStatus, setReviewStatus] = useState<string | null>(null)
 
   const load = async () => {
     // 队列 + 已知案件合并展示（轻量：从队列与最近审计拉取）
@@ -81,10 +124,16 @@ export function Cases() {
       setItems(q.items)
     } catch { /* 401 由守卫处理 */ }
   }
-  useEffect(() => { load() }, [])
+  useEffect(() => {
+    load()
+    api.get<{ review_status: string | null }>('/auth/me')
+      .then(me => setReviewStatus(me.review_status))
+      .catch(() => {})
+  }, [])
 
   const start = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (reviewStatus === 'pending') { setMsg('账号待主任复核，复核通过前无法接案'); return }
     if (description.length < 10) { setMsg('委托描述至少 10 字'); return }
     setBusy(true); setMsg('管道执行中（真实 LLM，约 5-9 分钟），请勿关闭页面…')
     try {
@@ -104,6 +153,18 @@ export function Cases() {
   return (
     <div className="page">
       <h1>案件列表与风险概览</h1>
+      {reviewStatus === 'pending' && (
+        <div className="card" style={{ borderLeft: '4px solid #ca8a04' }}>
+          <b>账号待主任复核</b>
+          <p className="hint">注册信息已提交，主任复核通过前暂不能发起案件编排；如有疑问请联系主任。</p>
+        </div>
+      )}
+      {reviewStatus === 'rejected' && (
+        <div className="card" style={{ borderLeft: '4px solid #b91c1c' }}>
+          <b>复核未通过</b>
+          <p className="hint">您的律师账号复核未通过，暂不能接案；请联系主任了解详情。</p>
+        </div>
+      )}
       <form className="card" onSubmit={start}>
         <h3>发起新案件编排</h3>
         <textarea rows={4} placeholder="委托描述（如：我于2024年1月入职某公司，未签订书面劳动合同，拖欠工资…）"
@@ -120,6 +181,73 @@ export function Cases() {
           <span className="muted">{c.title}</span>
         </Link>
       ))}
+    </div>
+  )
+}
+
+interface LawyerRow {
+  id: string
+  username: string
+  email: string
+  real_name_masked: string
+  license_no: string
+  review_status: string
+  created_at: string | null
+}
+
+export function Review() {
+  const [items, setItems] = useState<LawyerRow[]>([])
+  const [msg, setMsg] = useState('')
+  const [err, setErr] = useState('')
+
+  const load = async () => {
+    try {
+      const q = await api.get<{ items: LawyerRow[] }>('/admin/lawyers?status=pending')
+      setItems(q.items)
+    } catch (e: any) {
+      setErr(e.message)
+    }
+  }
+  useEffect(() => { load() }, [])
+
+  const review = async (id: string, action: 'approve' | 'reject') => {
+    setErr(''); setMsg('')
+    let reason = ''
+    if (action === 'reject') {
+      reason = window.prompt('请输入驳回原因（必填）：') || ''
+      if (!reason.trim()) return
+    }
+    try {
+      const b = await api.post(`/admin/lawyers/${id}/review`, { action, reason })
+      setMsg(`${b.username}：${b.review_status === 'approved' ? '已通过' : '已驳回'}`)
+      load()
+    } catch (e: any) {
+      setErr(e.message)
+    }
+  }
+
+  return (
+    <div>
+      <Header />
+      <div className="page">
+        <h1>律师注册复核（{items.length}）</h1>
+        {err && <p className="error">{err}</p>}
+        {msg && <p className="hint">{msg}</p>}
+        {items.length === 0 && <p className="hint">暂无待复核律师</p>}
+        {items.map(u => (
+          <div key={u.id} className="card row">
+            <span><b>{u.real_name_masked}</b>（{u.username}）</span>
+            <span className="muted">{u.email}</span>
+            <span className="muted">执业证号 {u.license_no}</span>
+            <span className="muted">{u.created_at?.slice(0, 16).replace('T', ' ')}</span>
+            <span>
+              <button onClick={() => review(u.id, 'approve')}>通过</button>
+              {' '}
+              <button onClick={() => review(u.id, 'reject')}>驳回</button>
+            </span>
+          </div>
+        ))}
+      </div>
     </div>
   )
 }

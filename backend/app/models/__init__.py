@@ -146,6 +146,8 @@ class User(TimestampMixin, Base):
     is_locked: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     # 律师执业证号（仅律师角色）；加密存储
     license_no_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # 律师注册复核状态（仅律师角色）：pending 待主任复核 / approved 已通过 / rejected 已驳回；非律师为 NULL
+    review_status: Mapped[str | None] = mapped_column(String(16), nullable=True, index=True)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     roles: Mapped[list[Role]] = relationship("Role", secondary="user_roles", back_populates="users")
