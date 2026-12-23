@@ -93,9 +93,12 @@ def case_detail(case_id: str, user: User = Depends(require_perms("case:read")),
                 db: Session = Depends(get_db)):
     case = db.get(Case, case_id)
     if not case:
+        # 兼容客户端按案件编号（ZJL-WB-xxx）查询
+        case = db.execute(select(Case).where(Case.case_no == case_id)).scalar_one_or_none()
+    if not case:
         raise DomainError("案件不存在", code="CASE_NOT_FOUND")
     detail = {
-        "case_id": case_id,
+        "case_id": case.id,
         "case_no": case.case_no,
         "title": case.title,
         "status": case.status,
