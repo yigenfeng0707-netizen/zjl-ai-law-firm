@@ -178,7 +178,7 @@ class StartRequest(BaseModel):
     doc_type: str = Field("indictment")
 
 
-@router.post("/workbench/cases/start", summary="发起案件编排（真实 LLM 管道，至律师终审暂停）")
+@router.post("/workbench/cases/start", summary="发起案件编排（异步任务，至律师终审暂停）")
 def start_case(body: StartRequest, user: User = Depends(require_perms("case:write")),
                db: Session = Depends(get_db)):
     ensure_lawyer_approved(user)  # 待复核律师不能接案
@@ -205,30 +205,13 @@ def start_case(body: StartRequest, user: User = Depends(require_perms("case:writ
     db.add(case)
     db.commit()
 
-    from orchestrator.graph import CaseGraphState, get_compiled_graph
+    # 异步编排：Celery 任务执行 16 Agent 主图（检查点在 Postgres，跨进程可恢复）
+    from worker.tasks import run_case_pipeline
 
-    state: CaseGraphState = {
-        "case_id": case_id, "trace_id": trace_id,
-        "client_input": {"description": body.description},
-        "doc_type": body.doc_type, "agents_done": [], "redteam_rounds": 0,
-    }
-    compiled = get_compiled_graph()
-    result = compiled.invoke(state, config={"configurable": {"thread_id": f"case-{case_id}"}})
-    try:
-        from backend.app.metrics import PIPELINE_DURATION, PIPELINE_OUTCOME
-
-        import time as _t
-
-        PIPELINE_OUTCOME.labels(
-            "awaiting_lawyer" if "__interrupt__" in result
-            else "degraded" if result.get("degraded_to_human") else "in_progress"
-        ).inc()
-    except Exception:  # noqa: BLE001
-        pass
-    return {
+    run_case_pipeline.apply_async(kwargs={
         "case_id": case_id,
-        "degraded": result.get("degraded_to_human", False),
-        "degrade_reason": result.get("degrade_reason"),
-        "awaiting_lawyer": "__interrupt__" in result,
-        "agents_done": result.get("agents_done", []),
-    }
+        "trace_id": trace_id,
+        "client_input": {"description": body.description},
+        "doc_type": body.doc_type,
+    })
+    return {"case_id": case_id, "case_no": case.case_no, "queued": True}

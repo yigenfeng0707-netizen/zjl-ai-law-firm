@@ -10,11 +10,10 @@ from __future__ import annotations
 
 import structlog
 from celery import Celery
-from celery.utils.log import get_task_logger
 
 from backend.app.core.config import get_settings
 
-logger = get_task_logger(__name__)
+logger = structlog.get_logger()
 structlog.configure(processors=[structlog.processors.JSONRenderer(ensure_ascii=False)])
 
 settings = get_settings()

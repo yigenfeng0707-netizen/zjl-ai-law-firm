@@ -32,7 +32,28 @@ export class ApiError extends Error {
   }
 }
 
-async function req<T = any>(method: string, path: string, data?: any): Promise<T> {
+// access token 过期时的单飞 refresh：并发 401 只发一次 /auth/refresh
+let refreshPromise: Promise<boolean> | null = null
+
+async function tryRefresh(): Promise<boolean> {
+  const refresh = localStorage.getItem('refresh_token')
+  if (!refresh) return false
+  try {
+    const resp = await fetch(BASE + '/auth/refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: refresh }),
+    })
+    if (!resp.ok) return false
+    const b = await resp.json()
+    setAuth(b.access_token, b.refresh_token, b.csrf_token)
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function req<T = any>(method: string, path: string, data?: any, isRetry = false): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   if (accessToken) headers.Authorization = `Bearer ${accessToken}`
   if (data) headers['X-Request-Nonce'] = crypto.randomUUID()
@@ -43,6 +64,11 @@ async function req<T = any>(method: string, path: string, data?: any): Promise<T
     headers,
     body: data ? JSON.stringify(data) : undefined,
   })
+  if (resp.status === 401 && !isRetry && path !== '/auth/login') {
+    // 尝试用 refresh token 续期后重试一次；失败才清登录态
+    refreshPromise = refreshPromise || tryRefresh().finally(() => { refreshPromise = null })
+    if (await refreshPromise) return req<T>(method, path, data, true)
+  }
   const body = await resp.json().catch(() => ({}))
   if (!resp.ok) {
     if (resp.status === 401) clearAuth()

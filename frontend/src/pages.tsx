@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { api, clearAuth, isLoggedIn } from './api'
+import { api, clearAuth, isLoggedIn, setAuth } from './api'
 
 interface CaseItem {
   case_id: string
@@ -46,9 +46,8 @@ export function Login() {
   useEffect(() => { if (isLoggedIn()) nav('/cases') })
 
   const saveAuth = (b: { access_token: string; refresh_token: string; csrf_token: string }) => {
-    localStorage.setItem('access_token', b.access_token)
-    localStorage.setItem('refresh_token', b.refresh_token)
-    localStorage.setItem('csrf_token', b.csrf_token)
+    // 必须走 setAuth：同步 api.ts 模块变量，否则 isLoggedIn() 仍为 false，Guard 会踢回 /login
+    setAuth(b.access_token, b.refresh_token, b.csrf_token)
     nav('/cases')
   }
 
@@ -135,19 +134,35 @@ export function Cases() {
     e.preventDefault()
     if (reviewStatus === 'pending') { setMsg('账号待主任复核，复核通过前无法接案'); return }
     if (description.length < 10) { setMsg('委托描述至少 10 字'); return }
-    setBusy(true); setMsg('管道执行中（真实 LLM，约 5-9 分钟），请勿关闭页面…')
+    setBusy(true); setMsg('案件创建中…')
     try {
-      const b = await api.post('/workbench/cases/start', { description })
-      setMsg(b.awaiting_lawyer
-        ? `案件 ${b.case_id} 已完成 AI 编排，进入待办审批队列`
-        : `案件 ${b.case_id}：${b.degraded ? '已降级人工（' + (b.degrade_reason || '') + '）' : '处理中'}`)
+      const b = await api.post<{ case_id: string; case_no: string; queued: boolean }>('/workbench/cases/start', { description })
       setDescription('')
-      load()
+      setBusy(false)
+      setMsg(`案件 ${b.case_no} 已创建，AI 编排中…`)
+      pollCase(b.case_id, b.case_no, Date.now())
     } catch (e: any) {
       setMsg(e.message)
-    } finally {
       setBusy(false)
     }
+  }
+
+  // 异步编排轮询：10s 一次，直到 终审暂停 / 已交付 / 降级人工 / 15 分钟超时
+  const pollCase = (caseId: string, caseNo: string, startedAt: number) => {
+    window.setTimeout(async () => {
+      try {
+        const d = await api.get<any>(`/workbench/cases/${caseId}`)
+        if (d.delivery) { setMsg(`案件 ${caseNo} 已交付`); load(); return }
+        if (d.agents?.LawyerDeskAgent?.awaiting_review) { setMsg(`案件 ${caseNo} 已完成 AI 编排，进入待办审批队列`); load(); return }
+        if (String(d.status).includes('blocked')) { setMsg(`案件 ${caseNo} 已降级人工处理`); load(); return }
+        const done = Object.values(d.agents || {}).filter(Boolean).length
+        if (Date.now() - startedAt > 15 * 60 * 1000) { setMsg(`案件 ${caseNo} 仍在编排中，可稍后在待办审批查看`); return }
+        setMsg(`案件 ${caseNo} AI 编排中（${done}/8 个环节完成）…`)
+        pollCase(caseId, caseNo, startedAt)
+      } catch {
+        pollCase(caseId, caseNo, startedAt) // 网络抖动：继续轮询
+      }
+    }, 10000)
   }
 
   return (

@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
-from worker.celery_app import celery_app, dead_letter_handler, logger
+import structlog
+
+from worker.celery_app import celery_app, dead_letter_handler
+
+logger = structlog.get_logger()
 
 
 class PipelineTask(celery_app.Task):
@@ -32,6 +36,9 @@ class PipelineTask(celery_app.Task):
     retry_backoff=True,
     retry_backoff_max=60,
     max_retries=3,
+    # 真实 LLM 管道 5-9 分钟，默认 300s 会被硬超时 SIGKILL
+    soft_time_limit=1500,
+    time_limit=1800,
 )
 def run_case_pipeline(self, case_id: str, trace_id: str = "", client_input: dict | None = None,
                       doc_type: str = "indictment") -> dict:
@@ -72,6 +79,8 @@ def run_case_pipeline(self, case_id: str, trace_id: str = "", client_input: dict
     bind=True,
     base=PipelineTask,
     max_retries=1,
+    soft_time_limit=600,
+    time_limit=900,
 )
 def resume_case_pipeline(self, case_id: str, decision: dict) -> dict:
     """律师终审后恢复编排（interrupt 恢复：注入审批决定）"""
