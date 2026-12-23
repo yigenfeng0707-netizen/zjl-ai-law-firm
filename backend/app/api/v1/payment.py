@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.app.api.v1.deps import require_perms
+from backend.app.core.config import get_settings
 from backend.app.core.utils import DomainError, gen_id
 from backend.app.db.session import get_db
 from backend.app.models import PaymentOrder, User
@@ -37,8 +38,8 @@ def create_order(body: OrderCreate,
     )
     db.add(order)
     db.flush()
-    form = alipay.build_pay_form(order_no, body.amount, body.subject,
-                                 "http://localhost:8799/api/v1/payment/notify")
+    notify_url = f"{get_settings().public_base_url.rstrip('/')}/api/v1/payment/notify"
+    form = alipay.build_pay_form(order_no, body.amount, body.subject, notify_url)
     db.commit()
     pay_url = form.get("pay_url")
     if form.get("mode") != "mock" and form.get("gateway"):

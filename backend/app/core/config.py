@@ -83,6 +83,7 @@ class Settings(BaseSettings):
     alipay_public_key: str = ""       # 支付宝公钥 PEM（验签用）
     alipay_sandbox: bool = True
     alipay_mock_token: str = ""       # mock 回调令牌（留空自动派生）
+    public_base_url: str = "http://localhost:8799"  # 对外可达基地址（notify/return 回调用，生产必须配）
 
     # ---- 电子签章 ----
     seal_org_name: str = "紫荆莲律师事务所"
