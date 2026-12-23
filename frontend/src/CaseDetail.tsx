@@ -145,11 +145,11 @@ export function CaseDetail() {
           ))}
         </div>
         <div className="card">
-          {tab === 'facts' && <Timeline facts={d.agents.fact?.facts || []} />}
-          {tab === 'risks' && <Risks risks={d.agents.risk?.risks || []} />}
-          {tab === 'research' && <Citations research={d.agents.research} />}
-          {tab === 'draft' && <Draft draft={d.agents.draft} />}
-          {tab === 'gate' && <Gate gate={d.agents.qa_gate} />}
+          {tab === 'facts' && <Timeline facts={d.agents.FactAgent?.facts || []} />}
+          {tab === 'risks' && <Risks risks={d.agents.RiskAgent?.risks || []} />}
+          {tab === 'research' && <Citations research={d.agents.ResearchAgent} />}
+          {tab === 'draft' && <Draft draft={d.agents.DraftAgent} />}
+          {tab === 'gate' && <Gate gate={d.agents.QAGateAgent} />}
         </div>
       </div>
     </div>
