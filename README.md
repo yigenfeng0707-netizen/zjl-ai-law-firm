@@ -101,6 +101,10 @@ TEST_DATABASE_URL=<PG连接串> DATABASE_URL=<PG连接串> RUN_INTEGRATION=1 \
   - Grafana 自动装配（`infra/grafana/`）：数据源 + 12 面板监控大屏（QPS/错误率/队列/成本/Agent 耗时/门禁/熔断）
   - 运维 SOP（`ops/SOP.md`）：故障分级响应（P0/P1/P2 时限与动作）、备份恢复演练（RTO 1h/RPO 24h）、变更审批流程、日常巡检清单
   - 全链路 Trace：trace_id 贯穿 请求日志 → 审计 → LangGraph checkpoint（structlog JSON）
-- [ ] 阶段六：灰度验收 & 合规落地
+- [x] 阶段六：灰度验收 & 合规落地——代码与产品侧完成（2026-12-23，详见 `quality/reports/phase6_gray_acceptance.md`）：
+  - **生产上线**：dash.opcopcos.cn（阿里云 2C2G 单机 compose 全栈），外网 HTTPS 验证通过；支付宝应用已提交审核（审核中）
+  - **灰度验收**：生产全场景 API 冒烟 16/16（RBAC 边界/防重放/支付网关与 notify/签章/审计哈希链），脚本 `quality/gray_acceptance.py`
+  - **合规落地**：《服务协议》《隐私政策》（`docs/compliance/`）+ 前端 /legal 页面已上线（登录页与顶栏入口）
+  - 待业务侧：律师团队全场景验收、第三方渗透测试、合规备案、职业责任险、专家团签字（见验收报告第三节）
 
 > 说明：模型层当前为 Mock 模式（未配置 LLM 端点），Agent 的 LLM 调用解析失败时按 SPEC 1.4.2 失败安全机制自动降级人工——这是预期行为；配置 `LLM_API_BASE`/`LLM_API_KEY` 后全链路自动化生效。

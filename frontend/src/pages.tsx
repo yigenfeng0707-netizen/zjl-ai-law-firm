@@ -25,6 +25,7 @@ export function Header() {
         <Link to="/pay">支付</Link>
         <Link to="/tools">工具箱</Link>
         <Link to="/progress">客户端查询</Link>
+        <Link to="/legal">协议与隐私</Link>
       </nav>
       <button className="link" onClick={() => { clearAuth(); nav('/login') }}>退出</button>
     </header>
@@ -61,6 +62,7 @@ export function Login() {
         <input placeholder="密码" type="password" value={password} onChange={e => setPassword(e.target.value)} />
         {err && <p className="error">{err}</p>}
         <button type="submit">登录</button>
+        <p className="hint"><Link to="/legal">服务协议与隐私政策</Link></p>
       </form>
     </div>
   )

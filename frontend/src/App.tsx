@@ -4,6 +4,7 @@ import { api, isLoggedIn } from './api'
 import { CaseDetail } from './CaseDetail'
 import { Cases, Header, Login } from './pages'
 import { Crm, Pay, Tools } from './tools'
+import { Legal } from './legal'
 
 function Queue() {
   const [items, setItems] = useState<any[]>([])
@@ -82,6 +83,7 @@ export default function App() {
         <Route path="/pay" element={<Guard><Pay /></Guard>} />
         <Route path="/tools" element={<Guard><Tools /></Guard>} />
         <Route path="/progress" element={<ClientProgress />} />
+        <Route path="/legal" element={<Legal />} />
         <Route path="*" element={<Navigate to={isLoggedIn() ? '/cases' : '/login'} replace />} />
       </Routes>
     </BrowserRouter>
