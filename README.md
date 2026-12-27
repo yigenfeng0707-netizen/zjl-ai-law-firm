@@ -68,6 +68,12 @@ SKIP_TESTS=1 bash ops/deploy/deploy_prod.sh   # 跳过单测（紧急发布用�
 - MinIO 官方 2025 年起已从 Docker Hub 下架社区镜像（`minio/minio` 拉取被拒），compose 改用 `bitnamilegacy/minio:2024.9.22`（同一上游服务端），涉密桶随启动自动创建。
 - Docker 守护进程的 registry-mirrors 已清空（原镜像源对部分仓库返回硬错误），拉取经系统代理直连 Docker Hub；原配置备份于 `~/.docker/daemon.json.bak`。
 
+## 升级路线 V2.0（2026-12-27 专家团会商）
+
+- 技术规格与问题诊断：`docs/upgrade/SPEC_V2.0.md`
+- 可执行 TODO 清单：`docs/upgrade/TODO_V2.0.md`
+- 路线：V2.0 可信上线加固（P0 红线）→ V2.1 真实法律能力 → V2.2 体验与规模化
+
 ## 铁律（SPEC 第四章，任何开发不得突破）
 
 1. 永远禁止 AI 独立对外出具生效法律文书/意见
