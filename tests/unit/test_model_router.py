@@ -274,3 +274,36 @@ class TestGatewayErrors:
         data = AnthropicCompatibleClient(cfg).chat([{"role": "user", "content": "hi"}])
         assert data["choices"][0]["message"]["content"] == "收到。"
         assert data["_meta"]["provider"] == "anthropic"
+
+    def test_primary_empty_content_triggers_fallback(self, monkeypatch):
+        """主网关 200 但 content 为空（推理模型 token 耗尽）必须走兜底，禁止空结论"""
+        monkeypatch.setattr(
+            "httpx.Client.post",
+            lambda self, url, **kw: _FakeResp(
+                200,
+                {
+                    "choices": [
+                        {
+                            "message": {
+                                "role": "assistant",
+                                "content": "",
+                                "reasoning_content": "思考过程占满 token",
+                            },
+                            "finish_reason": "length",
+                        }
+                    ]
+                },
+            ),
+        )
+        monkeypatch.setattr(
+            "orchestrator.model_router.AnthropicCompatibleClient.chat",
+            lambda self, messages, **kw: {
+                "choices": [{"message": {"role": "assistant", "content": "兜底成功"}}],
+                "_meta": {"model": "SCNet-Max"},
+            },
+        )
+        router = ModelRouter(settings=_fallback_settings())
+        result = router.complete("任务", complexity=Complexity.LOW)
+        assert result["content"] == "兜底成功"
+        assert result["meta"]["fallback"] is True
+        assert "空正文" in result["meta"]["fallback_error"]

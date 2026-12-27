@@ -56,6 +56,13 @@ TEST_DATABASE_URL=<PG连接串> DATABASE_URL=<PG连接串> RUN_INTEGRATION=1 \
   pytest tests/integration -q           # 需 docker 基础设施已就绪
 ```
 
+### 生产发布（文件同步式，生产目录 `/opt/zjl-law-firm` 非 git 仓库）
+
+```bash
+bash ops/deploy/deploy_prod.sh        # 单测 → 同步代码/前端产物 → 重建镜像 → 重启 api/worker → 重载 nginx → 健康校验
+SKIP_TESTS=1 bash ops/deploy/deploy_prod.sh   # 跳过单测（紧急发布用）
+```
+
 ### 环境备注（本机已验证）
 
 - MinIO 官方 2025 年起已从 Docker Hub 下架社区镜像（`minio/minio` 拉取被拒），compose 改用 `bitnamilegacy/minio:2024.9.22`（同一上游服务端），涉密桶随启动自动创建。

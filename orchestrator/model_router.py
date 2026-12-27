@@ -246,7 +246,14 @@ class ModelRouter:
             choices = d.get("choices") if isinstance(d, dict) else None
             if not choices or not isinstance(choices[0], dict):
                 raise ValueError(f"LLM 响应缺少 choices: {str(d)[:200]}")
-            return choices[0].get("message", {}).get("content", "")
+            content = choices[0].get("message", {}).get("content", "")
+            if not isinstance(content, str) or not content.strip():
+                # 推理模型 token 被 reasoning_content 耗尽时会返回 200 + 空正文，必须视为失败
+                finish = choices[0].get("finish_reason")
+                raise ValueError(
+                    f"LLM 返回空正文 finish_reason={finish}: {str(d)[:200]}"
+                )
+            return content
 
         try:
             data = client.chat(messages, **kwargs)
