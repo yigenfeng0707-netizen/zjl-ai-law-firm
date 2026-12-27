@@ -194,6 +194,8 @@ backend/app/core/config.py  # 新增 pkulaw_* 配置项
 
 > 运维提示：`PKULAW_DAILY_CALL_BUDGET=40`（按 1000 积分 / 25 分每次的保守上限），批量采集（T-15 扩容）应先用关键词检索（25 分）而不是语义检索（125 分）；`verify_law_citations`/`recognize_law_citations`（125 分）只用于关键路径与抽样核验。
 
+**代码交付与端到端验证（2026-12-27 13:06）**：`pkulaw_client.py` / `pkulaw_ingest.py` / `security/circuit_breaker.py` 已落地，29 条单测通过（全量 160 passed、覆盖率 72.88%）；使用真实网关执行 `python -m backend.app.knowledge.pkulaw_ingest --law-title 中华人民共和国劳动合同法 --articles 第三十九条`，1.17s 返回结构化草稿（`law_name`、`article_no=第三十九条`、`validity=effective`、`version=2012修正`、`effective_date=2013-07-01`、`gid`、`source_url`、`raw_sha256`、`status=draft`），消耗 25 积分，余额 925 分。CLI `@pkulaw/mcp-cli` v0.4.1 已全局安装并绑定同一 Token。
+
 ---
 
 ## 4. T-15 知识库扩容方案

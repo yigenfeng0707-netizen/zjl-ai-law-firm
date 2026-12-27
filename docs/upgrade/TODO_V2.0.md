@@ -99,7 +99,7 @@
 
 - [~] **T-15A 北大法宝 MCP 接入**（KB-04 溯源增强 / T-15 权威数据来源）`P1` `6d`
   - 方案：`docs/upgrade/PLAN_KB_OPS_EVAL_PKULAW.md` §3（线路选型、能力映射、配置、预算缓存熔断、合规红线、探活记录 §3.7）
-  - 进展（2026-12-27）：真实 Token 探活通过——聚合端点 `mcp-law-agg/mcp` 无状态、28 工具、16 服务全开；`get_law_article` / `search_law_articles_by_keyword` 返回结构确认；Token 已入 `.env`（600）与 WorkBuddy `mcp.json`（`pkulaw-search`，待点「信任」）；余额 1000 分（2027-01-01 到期），日预算 40 次
+  - 进展（2026-12-27）：真实 Token 探活通过——聚合端点 `mcp-law-agg/mcp` 无状态、28 工具、16 服务全开；`get_law_article` / `search_law_articles_by_keyword` 返回结构确认；Token 已入 `.env`（600）与 WorkBuddy `mcp.json`（`pkulaw-search`，待点「信任」）；CLI `@pkulaw/mcp-cli` v0.4.1 已全局安装并绑定 Token；余额 950 分（2027-01-01 到期），日预算 40 次。代码已交付：`pkulaw_client.py`（协议/工具发现/缓存/预算/Redis 熔断/涉密拦截/审计）、`pkulaw_ingest.py`（条文与检索文本解析→草稿）、`security/circuit_breaker.py`（熔断器公共化）、29 条单测；真实网关端到端采集《劳动合同法》第三十九条生成草稿成功（1.17s，25 分）
   - 交付：`pkulaw_client.py`（MCP Streamable HTTP 协议适配/工具发现/缓存/日预算/熔断/审计）、`pkulaw_ingest.py`（检索/取条/沿革 → 草稿 + `law_versions`）、引用外部二次核验开关
   - 验收：法规检索/精准取条/版本沿革/案例检索/法条核验五类能力探活通过；预算超限、401/402/429、超时、涉密拦截单测覆盖；网关不可用时显式失败并降级本地库
 

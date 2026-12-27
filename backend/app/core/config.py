@@ -82,6 +82,16 @@ class Settings(BaseSettings):
     llm_timeout_seconds: float = 60.0  # 单次 LLM 调用超时（SPEC SRE-04）
     llm_daily_token_budget: int = 2_000_000  # 全局每日 token 预算（0=不限；SPEC SEC-04）
 
+    # ---- 北大法宝 MCP（外部权威法规/案例数据源，方案见 docs/upgrade/PLAN_KB_OPS_EVAL_PKULAW.md §3）----
+    pkulaw_enabled: bool = False
+    pkulaw_token: str = ""
+    pkulaw_gateway_base: str = "https://apim-gateway.pkulaw.com"
+    pkulaw_endpoint: str = "/mcp-law-agg/mcp"
+    pkulaw_timeout_seconds: float = 20.0
+    pkulaw_daily_call_budget: int = 40  # 每日计费调用上限（0=不限，仅离线任务可放宽）
+    pkulaw_cache_ttl_seconds: int = 604800  # 检索/取条结果缓存 7 天
+    pkulaw_secret_case_block: bool = True  # 涉密案件禁止调用公域数据源（铁律⑥）
+
     # ---- 限流/防重放 ----
     rate_limit_per_minute: int = 120
     replay_window_seconds: int = 300
