@@ -19,7 +19,7 @@ from pathlib import Path
 
 from backend.app.core.utils import DomainError
 
-CONFIDENCE_THRESHOLD = 0.6
+CONFIDENCE_THRESHOLD = 0.75
 
 
 def _tesseract_available() -> bool:
