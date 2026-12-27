@@ -14,7 +14,8 @@ down_revision = "0002_knowledge"
 branch_labels = None
 depends_on = None
 
-DIALECT = op.get_bind().dialect.name
+def _dialect() -> str:
+    return op.get_bind().dialect.name
 
 
 def upgrade() -> None:
@@ -151,7 +152,7 @@ def upgrade() -> None:
         sa.Column("recorded_at", sa.DateTime(timezone=True), server_default=sa.func.now()),
     )
 
-    if DIALECT == "postgresql":
+    if _dialect() == "postgresql":
         # 客户时间线只追加（同 audit_logs 模式）
         op.execute("""
             CREATE OR REPLACE FUNCTION zjl_client_timeline_immutable() RETURNS trigger AS $$
@@ -169,7 +170,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    if DIALECT == "postgresql":
+    if _dialect() == "postgresql":
         op.execute("DROP TRIGGER IF EXISTS trg_timeline_no_delete ON client_timeline")
         op.execute("DROP TRIGGER IF EXISTS trg_timeline_no_update ON client_timeline")
         op.execute("DROP FUNCTION IF EXISTS zjl_client_timeline_immutable()")

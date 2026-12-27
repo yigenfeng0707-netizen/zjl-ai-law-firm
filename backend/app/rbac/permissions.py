@@ -49,6 +49,11 @@ PERMISSION_CODES: dict[str, str] = {
     "payment:write": "创建/关闭支付订单",
     "esign:seal": "电子签章/验签",
     "ocr:read": "OCR 文字识别",
+    # 知识运营后台（T-16：编辑与复核分离，双人复核由 API 强校验）
+    "kb:read": "查看知识库草稿/发布态与变更日志",
+    "kb:write": "新增/修订知识草稿与批量导入",
+    "kb:review": "复核知识变更（通过/驳回/失效）",
+    "kb:publish": "发布知识版本、回滚模板与重建向量",
 }
 
 # ================= 9 大角色权限矩阵 =================
@@ -69,6 +74,10 @@ ROLE_PERMISSIONS: dict[RoleEnum, list[str]] = {
         "crm:read",
         "payment:read",
         "ocr:read",
+        "kb:read",
+        "kb:write",
+        "kb:review",
+        "kb:publish",
     ],
     RoleEnum.MANAGING_PARTNER: [
         "case:read",
@@ -88,6 +97,9 @@ ROLE_PERMISSIONS: dict[RoleEnum, list[str]] = {
         "payment:read",
         "esign:seal",
         "ocr:read",
+        "kb:read",
+        "kb:review",
+        "kb:publish",
     ],
     RoleEnum.LAWYER: [
         "case:read",

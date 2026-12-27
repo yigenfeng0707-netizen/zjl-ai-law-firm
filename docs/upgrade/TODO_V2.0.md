@@ -88,8 +88,9 @@
   - 交付：法规 ≥100、案例 ≥50、模板 ≥30、风险规则 ≥50；每条含状态/来源/版本/更新日期
   - 验收：种子幂等可重跑；失效过滤回归通过；抽查引用可定位
 
-- [ ] **T-16 知识运营后台**（SPEC KB-02）`P1` `4d`
+- [~] **T-16 知识运营后台**（SPEC KB-02）`P1` `4d`
   - 方案：`docs/upgrade/PLAN_KB_OPS_EVAL_PKULAW.md` §5（状态机、API 清单、审计事件、页面）
+  - 进展（2026-12-27）：后端已落地——`alembic/versions/0005_kb_ops.py`（upgrade/downgrade 实测通过）、`kb:*` 权限与角色矩阵、`backend/app/api/v1/kb_admin.py`（27 个端点，草稿/提交/复核/驳回/失效、双人复核、向量一致性、模板版本与回滚、批量导入、变更日志、法规版本链、北大法宝状态/检索预览）、11 条接口单测；前端运营页面待实现
   - 交付：管理员接口/页面：新增/修订/失效/模板版本发布，双人复核与审计
   - 验收：操作留审计；模板可回滚
 
@@ -99,7 +100,7 @@
 
 - [~] **T-15A 北大法宝 MCP 接入**（KB-04 溯源增强 / T-15 权威数据来源）`P1` `6d`
   - 方案：`docs/upgrade/PLAN_KB_OPS_EVAL_PKULAW.md` §3（线路选型、能力映射、配置、预算缓存熔断、合规红线、探活记录 §3.7）
-  - 进展（2026-12-27）：真实 Token 探活通过——聚合端点 `mcp-law-agg/mcp` 无状态、28 工具、16 服务全开；`get_law_article` / `search_law_articles_by_keyword` 返回结构确认；Token 已入 `.env`（600）与 WorkBuddy `mcp.json`（`pkulaw-search`，待点「信任」）；CLI `@pkulaw/mcp-cli` v0.4.1 已全局安装并绑定 Token；余额 950 分（2027-01-01 到期），日预算 40 次。代码已交付：`pkulaw_client.py`（协议/工具发现/缓存/预算/Redis 熔断/涉密拦截/审计）、`pkulaw_ingest.py`（条文与检索文本解析→草稿）、`security/circuit_breaker.py`（熔断器公共化）、29 条单测；真实网关端到端采集《劳动合同法》第三十九条生成草稿成功（1.17s，25 分）
+  - 进展（2026-12-27）：真实 Token 探活通过——聚合端点 `mcp-law-agg/mcp` 无状态、28 工具、16 服务全开；`get_law_article` / `search_law_articles_by_keyword` 返回结构确认；Token 已入 `.env`（600）与 WorkBuddy `mcp.json`（`pkulaw-search`，待点「信任」）；CLI `@pkulaw/mcp-cli` v0.4.1 已全局安装并绑定 Token；余额 950 分（2027-01-01 到期），日预算 40 次。代码已交付：`pkulaw_client.py`（协议/工具发现/缓存/预算/Redis 熔断/涉密拦截/审计）、`pkulaw_ingest.py`（条文与检索文本解析→草稿）、`security/circuit_breaker.py`（熔断器公共化）、29 条单测；真实网关端到端采集《劳动合同法》第三十九条生成草稿成功（1.17s，25 分）；代码已推送远端提交 `dded4bf`（余额 925 分）
   - 交付：`pkulaw_client.py`（MCP Streamable HTTP 协议适配/工具发现/缓存/日预算/熔断/审计）、`pkulaw_ingest.py`（检索/取条/沿革 → 草稿 + `law_versions`）、引用外部二次核验开关
   - 验收：法规检索/精准取条/版本沿革/案例检索/法条核验五类能力探活通过；预算超限、401/402/429、超时、涉密拦截单测覆盖；网关不可用时显式失败并降级本地库
 

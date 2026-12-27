@@ -333,12 +333,13 @@ class OntologyRelation(Base):
 
 
 class LawArticle(Base):
-    """法规条款（铁律②：失效法条禁参与推理 —— validity 为硬过滤字段）"""
+    """法规条款（铁律②：失效法条禁参与推理 —— validity 为硬过滤字段；status 为运营发布状态）"""
 
     __tablename__ = "law_articles"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: gen_id("law_"))
     law_name: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    law_code: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     article_no: Mapped[str] = mapped_column(String(32), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     validity: Mapped[str] = mapped_column(String(16), nullable=False, index=True)  # effective/repealed/amended
@@ -346,13 +347,49 @@ class LawArticle(Base):
     repeal_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     repealed_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
     source: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    source_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    raw_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    status: Mapped[str | None] = mapped_column(
+        String(16), nullable=True, index=True
+    )  # draft/pending_review/published/deprecated
+    created_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    updated_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    reviewed_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, server_default=func.now()
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     __table_args__ = (UniqueConstraint("law_name", "article_no", name="uq_law_article"),)
 
 
+class LawVersion(Base):
+    """法规版本链（KB-04 引用溯源：公布/施行/时效/现行标记/来源链接）"""
+
+    __tablename__ = "law_versions"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: gen_id("lv_"))
+    law_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    law_code: Mapped[str] = mapped_column(String(64), nullable=False)
+    version_label: Mapped[str] = mapped_column(String(64), nullable=False)
+    publish_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    effective_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    validity: Mapped[str] = mapped_column(String(16), nullable=False, default="effective")
+    is_current: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    source_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    pkulaw_doc_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    raw_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (UniqueConstraint("law_code", "version_label", name="uq_law_version"),)
+
+
 class Precedent(Base):
-    """判例库"""
+    """判例库（北大法宝来源仅存案号/题录/裁判结构段摘要 + 原文链接，不存整篇文书）"""
 
     __tablename__ = "precedents"
 
@@ -364,11 +401,25 @@ class Precedent(Base):
     summary: Mapped[str] = mapped_column(Text, nullable=False)
     holding: Mapped[str | None] = mapped_column(Text, nullable=True)
     validity: Mapped[str] = mapped_column(String(16), nullable=False, default="effective")
+    source_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    case_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    trial_level: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    keywords: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON 数组
+    version: Mapped[str | None] = mapped_column(String(16), nullable=True, default="1.0")
+    updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, server_default=func.now()
+    )
+    status: Mapped[str | None] = mapped_column(String(16), nullable=True, index=True)
+    reviewed_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    updated_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    raw_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class DocTemplate(Base):
-    """文书模板库（{{占位符}} 模板，DraftAgent 填充）"""
+    """文书模板库（{{占位符}} 模板，DraftAgent 填充；版本链+回滚）"""
 
     __tablename__ = "doc_templates"
 
@@ -379,6 +430,17 @@ class DocTemplate(Base):
     body: Mapped[str] = mapped_column(Text, nullable=False)
     required_fields: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON 数组
     version: Mapped[str] = mapped_column(String(16), nullable=False, default="1.0")
+    status: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, server_default=func.now()
+    )
+    created_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    updated_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    reviewed_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    change_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    prev_version_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -396,7 +458,33 @@ class RiskRule(Base):
     suggestion: Mapped[str] = mapped_column(Text, nullable=False)
     law_ref: Mapped[str | None] = mapped_column(String(255), nullable=True)
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    version: Mapped[str | None] = mapped_column(String(16), nullable=True, default="1.0")
+    source: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, server_default=func.now()
+    )
+    status: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    reviewed_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    updated_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class KbChangeLog(Base):
+    """知识运营变更日志（双人复核与模板回滚留痕，同时写审计链）"""
+
+    __tablename__ = "kb_change_logs"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: gen_id("kbc_"))
+    entity_type: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    entity_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    action: Mapped[str] = mapped_column(String(32), nullable=False)
+    diff_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    operator_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    reviewer_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    trace_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
 
 
 class KbChunk(Base):

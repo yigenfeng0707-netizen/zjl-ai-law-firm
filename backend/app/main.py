@@ -22,6 +22,7 @@ from backend.app.api.v1 import (
     documents,
     esign,
     health,
+    kb_admin,
     ocr,
     payment,
     privacy,
@@ -99,6 +100,7 @@ def create_app() -> FastAPI:
     app.include_router(admin.router, prefix=api_prefix)
     app.include_router(documents.router, prefix=api_prefix)
     app.include_router(privacy.router, prefix=api_prefix)
+    app.include_router(kb_admin.router, prefix=api_prefix)
 
     # ---- 全局异常映射（领域错误 → 正确 HTTP 状态）----
     from fastapi import HTTPException

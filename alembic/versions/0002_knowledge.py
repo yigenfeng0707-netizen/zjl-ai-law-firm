@@ -20,7 +20,8 @@ down_revision = "0001_initial"
 branch_labels = None
 depends_on = None
 
-DIALECT = op.get_bind().dialect.name
+def _dialect() -> str:
+    return op.get_bind().dialect.name
 
 
 def upgrade() -> None:
@@ -123,7 +124,7 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now()),
     )
     op.create_index("ix_kb_source", "kb_chunks", ["source_type", "source_id"])
-    if DIALECT == "postgresql":
+    if _dialect() == "postgresql":
         op.execute("ALTER TABLE kb_chunks ALTER COLUMN embedding TYPE vector(1024) USING NULL")
         op.execute(
             "CREATE INDEX ix_kb_embedding_hnsw ON kb_chunks "
@@ -150,7 +151,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    if DIALECT == "postgresql":
+    if _dialect() == "postgresql":
         op.execute("DROP INDEX IF EXISTS ix_kb_embedding_hnsw")
     op.drop_table("agent_runs")
     op.drop_table("kb_chunks")
