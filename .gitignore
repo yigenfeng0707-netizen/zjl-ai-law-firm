@@ -57,3 +57,6 @@ test.db
 test.db-journal
 *.sqlite
 quality/reports/*.html
+
+# 工作区内部记忆/数据
+.workbuddy-ai/
