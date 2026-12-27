@@ -137,3 +137,140 @@ class TestFallback:
         )
         with pytest.raises(RuntimeError):
             router.complete("任务", complexity=Complexity.LOW)
+
+
+class _FakeResp:
+    """httpx 响应替身：模拟网关 4xx/错误体/空正文"""
+
+    def __init__(self, status_code: int, payload: dict):
+        self.status_code = status_code
+        self._payload = payload
+
+    def json(self):
+        return self._payload
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            import httpx
+
+            req = httpx.Request("POST", "https://gw.test/v1/chat/completions")
+            raise httpx.HTTPStatusError(
+                f"HTTP {self.status_code}",
+                request=req,
+                response=httpx.Response(self.status_code, request=req),
+            )
+
+
+def _fallback_settings(**kw):
+    return _Settings(
+        llm_api_base="https://api.example.com/v1",
+        llm_api_key="sk-test",
+        llm_fallback_base="https://api.scnet.cn/api/llm/anthropic/v1/messages",
+        llm_fallback_key="sk-scnet",
+        llm_fallback_model="SCNet-Max",
+        **kw,
+    )
+
+
+class TestGatewayErrors:
+    def test_primary_401_triggers_fallback(self, monkeypatch):
+        """主网关 401/400 等 4xx 必须显式失败并触发兜底，而非静默返回错误体"""
+        monkeypatch.setattr(
+            "httpx.Client.post",
+            lambda self, url, **kw: _FakeResp(401, {"error": {"message": "invalid api key"}}),
+        )
+        called: dict = {}
+
+        def fallback_chat(self, messages, **kw):
+            called["n"] = called.get("n", 0) + 1
+            return {
+                "choices": [{"message": {"role": "assistant", "content": "兜底成功"}}],
+                "_meta": {"model": "SCNet-Max"},
+            }
+
+        monkeypatch.setattr(
+            "orchestrator.model_router.AnthropicCompatibleClient.chat", fallback_chat
+        )
+        router = ModelRouter(settings=_fallback_settings())
+        result = router.complete("任务", complexity=Complexity.MID)
+        assert called.get("n") == 1
+        assert result["content"] == "兜底成功"
+        assert result["meta"]["fallback"] is True
+        assert "401" in result["meta"]["fallback_error"]
+
+    def test_primary_missing_choices_triggers_fallback(self, monkeypatch):
+        """主网关返回 200 但缺少 choices（异常错误体）时同样走兜底"""
+        monkeypatch.setattr(
+            "httpx.Client.post",
+            lambda self, url, **kw: _FakeResp(200, {"error": "quota exceeded"}),
+        )
+        monkeypatch.setattr(
+            "orchestrator.model_router.AnthropicCompatibleClient.chat",
+            lambda self, messages, **kw: {
+                "choices": [{"message": {"role": "assistant", "content": "兜底成功"}}],
+                "_meta": {"model": "SCNet-Max"},
+            },
+        )
+        router = ModelRouter(settings=_fallback_settings())
+        result = router.complete("任务", complexity=Complexity.LOW)
+        assert result["content"] == "兜底成功"
+        assert result["meta"]["fallback"] is True
+
+    def test_fallback_402_raises_not_silent(self, monkeypatch):
+        """兜底网关 402 余额不足：必须抛错，禁止当作空内容成功返回"""
+        import httpx
+
+        from orchestrator.model_router import AnthropicCompatibleClient, ModelConfig
+
+        monkeypatch.setattr(
+            "httpx.Client.post",
+            lambda self, url, **kw: _FakeResp(
+                402, {"error": {"message": "Insufficient Balance", "type": "invalid_request_error"}}
+            ),
+        )
+        cfg = ModelConfig(
+            tier="fallback",
+            model="SCNet-Max",
+            api_base="https://api.scnet.cn/api/llm/anthropic/v1/messages",
+            api_key="sk-scnet",
+        )
+        with pytest.raises(httpx.HTTPStatusError):
+            AnthropicCompatibleClient(cfg).chat([{"role": "user", "content": "hi"}])
+
+    def test_fallback_empty_content_raises(self, monkeypatch):
+        """兜底网关 200 但无正文：视为失败，禁止空结论流入编排"""
+        from orchestrator.model_router import AnthropicCompatibleClient, ModelConfig
+
+        monkeypatch.setattr(
+            "httpx.Client.post",
+            lambda self, url, **kw: _FakeResp(200, {"content": []}),
+        )
+        cfg = ModelConfig(
+            tier="fallback",
+            model="SCNet-Max",
+            api_base="https://api.scnet.cn/api/llm/anthropic/v1/messages",
+            api_key="sk-scnet",
+        )
+        with pytest.raises(ValueError, match="空内容"):
+            AnthropicCompatibleClient(cfg).chat([{"role": "user", "content": "hi"}])
+
+    def test_anthropic_success_maps_content(self, monkeypatch):
+        """Anthropic 兼容响应多 content 块拼接为 OpenAI choices 结构"""
+        from orchestrator.model_router import AnthropicCompatibleClient, ModelConfig
+
+        monkeypatch.setattr(
+            "httpx.Client.post",
+            lambda self, url, **kw: _FakeResp(
+                200,
+                {"content": [{"type": "text", "text": "收到"}, {"type": "text", "text": "。"}]},
+            ),
+        )
+        cfg = ModelConfig(
+            tier="fallback",
+            model="SCNet-Max",
+            api_base="https://api.scnet.cn/api/llm/anthropic/v1/messages",
+            api_key="sk-scnet",
+        )
+        data = AnthropicCompatibleClient(cfg).chat([{"role": "user", "content": "hi"}])
+        assert data["choices"][0]["message"]["content"] == "收到。"
+        assert data["_meta"]["provider"] == "anthropic"

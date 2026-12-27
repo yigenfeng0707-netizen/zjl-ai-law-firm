@@ -54,5 +54,6 @@ ocr_test.png
 # ==== 清理归档 2026-12-22 ====
 tok2.json
 test.db
+test.db-journal
 *.sqlite
 quality/reports/*.html

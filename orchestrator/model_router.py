@@ -68,10 +68,13 @@ class OpenAICompatibleClient:
             try:
                 with httpx.Client(timeout=self._timeout) as client:
                     resp = client.post(url, json=payload, headers=headers)
-                if resp.status_code == 429 or resp.status_code >= 500:
+                if resp.status_code >= 400:
                     resp.raise_for_status()
                 latency_ms = (time.perf_counter() - started) * 1000
                 data = resp.json()
+                if not isinstance(data, dict) or not data.get("choices"):
+                    # 4xx 错误体（如 {"error": ...}）没有 choices：必须显式失败，交给上层兜底
+                    raise ValueError(f"LLM 网关响应缺少 choices: {str(data)[:200]}")
                 data["_meta"] = {"tier": self.config.tier, "latency_ms": round(latency_ms, 1), "model": self.config.model}
                 return data
             except httpx.HTTPStatusError as e:
@@ -110,15 +113,20 @@ class AnthropicCompatibleClient:
             try:
                 with httpx.Client(timeout=self._timeout) as client:
                     resp = client.post(url, json=payload, headers=headers)
-                if resp.status_code == 429 or resp.status_code >= 500:
+                if resp.status_code >= 400:
                     resp.raise_for_status()
                 latency_ms = (time.perf_counter() - started) * 1000
                 data = resp.json()
+                if not isinstance(data, dict) or "error" in data:
+                    raise ValueError(f"兜底网关返回错误体: {str(data)[:200]}")
                 text = "".join(
                     b.get("text", "")
                     for b in data.get("content", [])
                     if isinstance(b, dict)
                 )
+                if not text.strip():
+                    # 余额不足/内容被截断等情况可能返回 200 但无正文：视为失败，禁止空结论流入编排
+                    raise ValueError(f"兜底网关返回空内容: {str(data)[:200]}")
                 return {
                     "choices": [{"message": {"role": "assistant", "content": text}}],
                     "_meta": {
@@ -233,8 +241,16 @@ class ModelRouter:
             messages.append({"role": "system", "content": system})
         messages.append({"role": "user", "content": prompt})
         client = client_cls(cfg)
+
+        def _extract(d: dict) -> str:
+            choices = d.get("choices") if isinstance(d, dict) else None
+            if not choices or not isinstance(choices[0], dict):
+                raise ValueError(f"LLM 响应缺少 choices: {str(d)[:200]}")
+            return choices[0].get("message", {}).get("content", "")
+
         try:
             data = client.chat(messages, **kwargs)
+            content = _extract(data)
         except Exception as e:
             # 主网关失败 → 切换国家超算中心兜底（涉密任务不走公域兜底）
             fb = self._fallback_config(sensitivity)
@@ -249,6 +265,7 @@ class ModelRouter:
                 fb_cfg.model,
             )
             data = fb_cls(fb_cfg).chat(messages, **kwargs)
+            content = _extract(data)
             meta = data.get("_meta", {})
             meta.update(
                 {
@@ -260,7 +277,6 @@ class ModelRouter:
                 }
             )
             data["_meta"] = meta
-        content = data["choices"][0]["message"]["content"]
         return {"content": content, "meta": data.get("_meta", {})}
 
     def structured_complete(
