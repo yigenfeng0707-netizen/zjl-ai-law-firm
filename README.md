@@ -72,6 +72,7 @@ SKIP_TESTS=1 bash ops/deploy/deploy_prod.sh   # 跳过单测（紧急发布用�
 
 - 技术规格与问题诊断：`docs/upgrade/SPEC_V2.0.md`
 - 可执行 TODO 清单：`docs/upgrade/TODO_V2.0.md`
+- 知识库扩容 / 运营后台 / 真实评测集 / 北大法宝接入方案：`docs/upgrade/PLAN_KB_OPS_EVAL_PKULAW.md`
 - 路线：V2.0 可信上线加固（P0 红线）→ V2.1 真实法律能力 → V2.2 体验与规模化
 - 2026-12-27 已落地：跨平台 OCR（生产 Tesseract+中文字体）、签章降级为演示样章、AI 生成内容标识、生产每日备份+恢复演练、发布快照与回滚（演练 52s）、CI 修复、监控告警 cron、Agent 失败安全降级、提示注入防护、refresh 轮换+复用检测、向量守卫、LLM 预算护栏、Redis 共享熔断、MinIO 加密文档、审计导出签名、个保导出/注销、支付 Decimal
 - 仍待外部依赖：CA 电子签章合同、异地备份存储凭据、律师标注真实评测集、知识库法规内容审核、私有化模型硬件、MFA/前端 E2E/OTel 等
