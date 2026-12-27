@@ -63,10 +63,16 @@ class Settings(BaseSettings):
     llm_mid_key: str = ""
     llm_high_base: str = ""
     llm_high_key: str = ""
-    # 兜底网关（国家超算中心 SCNet，Anthropic 兼容协议）：主网关失败/未配置时切换
+    # 兜底网关（主网关失败时依次尝试；protocol: openai=OpenAI 兼容 /v1，anthropic=Anthropic 兼容 /messages）
+    llm_fallback_protocol: str = "openai"
     llm_fallback_base: str = ""
     llm_fallback_key: str = ""
-    llm_fallback_model: str = "SCNet-Max"
+    llm_fallback_model: str = ""
+    # 二级兜底网关（可选，一级兜底也失败时再尝试）
+    llm_fallback2_protocol: str = "openai"
+    llm_fallback2_base: str = ""
+    llm_fallback2_key: str = ""
+    llm_fallback2_model: str = ""
     llm_private_enabled: bool = False
     llm_private_base: str = "http://localhost:11434/v1"
     llm_private_model: str = "qwen2.5:14b"

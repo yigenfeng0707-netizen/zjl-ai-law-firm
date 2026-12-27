@@ -79,6 +79,10 @@ class TestFallback:
             llm_fallback_base="https://api.scnet.cn/api/llm/anthropic/v1/messages",
             llm_fallback_key="sk-scnet",
             llm_fallback_model="SCNet-Max",
+            llm_fallback_protocol="anthropic",
+            llm_fallback2_base="",
+            llm_fallback2_key="",
+            llm_fallback2_model="",
         )
         router = ModelRouter(settings=s)
 
@@ -126,6 +130,10 @@ class TestFallback:
             llm_api_key="sk-test",
             llm_fallback_base="",
             llm_fallback_key="",
+            llm_fallback_model="",
+            llm_fallback2_base="",
+            llm_fallback2_key="",
+            llm_fallback2_model="",
         )
         router = ModelRouter(settings=s)
 
@@ -168,6 +176,10 @@ def _fallback_settings(**kw):
         llm_fallback_base="https://api.scnet.cn/api/llm/anthropic/v1/messages",
         llm_fallback_key="sk-scnet",
         llm_fallback_model="SCNet-Max",
+        llm_fallback_protocol="anthropic",
+        llm_fallback2_base="",
+        llm_fallback2_key="",
+        llm_fallback2_model="",
         **kw,
     )
 
@@ -307,3 +319,96 @@ class TestGatewayErrors:
         assert result["content"] == "兜底成功"
         assert result["meta"]["fallback"] is True
         assert "空正文" in result["meta"]["fallback_error"]
+
+
+class TestFallbackChain:
+    def test_openai_protocol_and_second_fallback(self, monkeypatch):
+        """一级兜底(OpenAI 兼容)失败后应继续尝试二级兜底，并记录最终兜底模型"""
+        from orchestrator.model_router import OpenAICompatibleClient
+
+        s = _Settings(
+            llm_api_base="https://primary.test/v1",
+            llm_api_key="sk-p",
+            llm_low_base="",
+            llm_low_key="",
+            llm_mid_base="",
+            llm_mid_key="",
+            llm_high_base="",
+            llm_high_key="",
+            llm_fallback_base="https://ant.test/v1",
+            llm_fallback_key="sk-a",
+            llm_fallback_model="deepseek-v4.1-flash-1214",
+            llm_fallback_protocol="openai",
+            llm_fallback2_base="https://sense.test/v1",
+            llm_fallback2_key="sk-s",
+            llm_fallback2_model="sensenova-6.8-flash-lite",
+            llm_fallback2_protocol="openai",
+        )
+        router = ModelRouter(settings=s)
+        cfgs = router._fallback_configs(Sensitivity.INTERNAL)
+        assert [c[1] for c in cfgs] == [OpenAICompatibleClient, OpenAICompatibleClient]
+
+        calls: list[str] = []
+
+        def fake_chat(self, messages, **kw):
+            calls.append(self.config.api_base)
+            if self.config.api_base == "https://primary.test/v1":
+                raise RuntimeError("primary down")
+            if self.config.api_base == "https://ant.test/v1":
+                raise RuntimeError("fallback1 402")
+            return {
+                "choices": [{"message": {"role": "assistant", "content": "二级兜底成功"}}],
+                "_meta": {"model": self.config.model},
+            }
+
+        monkeypatch.setattr(
+            "orchestrator.model_router.OpenAICompatibleClient.chat", fake_chat
+        )
+        result = router.complete("任务", complexity=Complexity.LOW)
+        assert calls == [
+            "https://primary.test/v1",
+            "https://ant.test/v1",
+            "https://sense.test/v1",
+        ]
+        assert result["content"] == "二级兜底成功"
+        assert result["meta"]["fallback"] is True
+        assert result["meta"]["fallback_model"] == "sensenova-6.8-flash-lite"
+        assert "primary down" in result["meta"]["fallback_error"]
+
+    def test_second_fallback_skipped_when_first_succeeds(self, monkeypatch):
+        s = _Settings(
+            llm_api_base="https://primary.test/v1",
+            llm_api_key="sk-p",
+            llm_low_base="",
+            llm_low_key="",
+            llm_mid_base="",
+            llm_mid_key="",
+            llm_high_base="",
+            llm_high_key="",
+            llm_fallback_base="https://ant.test/v1",
+            llm_fallback_key="sk-a",
+            llm_fallback_model="deepseek-v4.1-flash-1214",
+            llm_fallback_protocol="openai",
+            llm_fallback2_base="https://sense.test/v1",
+            llm_fallback2_key="sk-s",
+            llm_fallback2_model="sensenova-6.8-flash-lite",
+            llm_fallback2_protocol="openai",
+        )
+        router = ModelRouter(settings=s)
+        calls: list[str] = []
+
+        def fake_chat(self, messages, **kw):
+            calls.append(self.config.api_base)
+            if self.config.api_base == "https://primary.test/v1":
+                raise RuntimeError("primary down")
+            return {
+                "choices": [{"message": {"role": "assistant", "content": "一级兜底成功"}}],
+                "_meta": {"model": self.config.model},
+            }
+
+        monkeypatch.setattr(
+            "orchestrator.model_router.OpenAICompatibleClient.chat", fake_chat
+        )
+        result = router.complete("任务", complexity=Complexity.MID)
+        assert calls == ["https://primary.test/v1", "https://ant.test/v1"]
+        assert result["meta"]["fallback_model"] == "deepseek-v4.1-flash-1214"

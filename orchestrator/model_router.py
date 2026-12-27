@@ -208,22 +208,56 @@ class ModelRouter:
         client_cls = MockLLMClient if (self._force_mock and not s.is_production) else OpenAICompatibleClient
         return cfg, client_cls
 
-    def _fallback_config(self, sensitivity: Sensitivity) -> tuple[ModelConfig, type[LLMClient]] | None:
-        """兜底配置：主网关失败时切换国家超算中心（仅限公域任务）"""
+    @staticmethod
+    def _fallback_client(protocol: str) -> type[LLMClient]:
+        return (
+            AnthropicCompatibleClient
+            if (protocol or "openai").lower() == "anthropic"
+            else OpenAICompatibleClient
+        )
+
+    def _fallback_configs(self, sensitivity: Sensitivity) -> list[tuple[ModelConfig, type[LLMClient]]]:
+        """兜底配置链：主网关失败时依次尝试（仅限公域任务；铁律⑥涉密禁止公域兜底）"""
         s = self.settings
         if sensitivity == Sensitivity.SECRET:
-            return None  # 铁律⑥：涉密任务禁止公域兜底
-        if not (s.llm_fallback_base and s.llm_fallback_key):
-            return None
-        return (
-            ModelConfig(
-                tier="fallback",
-                model=s.llm_fallback_model,
-                api_base=s.llm_fallback_base,
-                api_key=s.llm_fallback_key,
+            return []
+        out: list[tuple[ModelConfig, type[LLMClient]]] = []
+        for idx, (proto, base, key, model) in enumerate(
+            (
+                (
+                    getattr(s, "llm_fallback_protocol", "openai"),
+                    s.llm_fallback_base,
+                    s.llm_fallback_key,
+                    s.llm_fallback_model,
+                ),
+                (
+                    getattr(s, "llm_fallback2_protocol", "openai"),
+                    getattr(s, "llm_fallback2_base", ""),
+                    getattr(s, "llm_fallback2_key", ""),
+                    getattr(s, "llm_fallback2_model", ""),
+                ),
             ),
-            AnthropicCompatibleClient,
-        )
+            start=1,
+        ):
+            if not (base and key and model):
+                continue
+            out.append(
+                (
+                    ModelConfig(
+                        tier=f"fallback{idx}" if idx > 1 else "fallback",
+                        model=model,
+                        api_base=base,
+                        api_key=key,
+                    ),
+                    self._fallback_client(proto),
+                )
+            )
+        return out
+
+    def _fallback_config(self, sensitivity: Sensitivity) -> tuple[ModelConfig, type[LLMClient]] | None:
+        """兼容入口：返回一级兜底配置（无则 None）"""
+        cfgs = self._fallback_configs(sensitivity)
+        return cfgs[0] if cfgs else None
 
     def complete(
         self,
@@ -259,31 +293,43 @@ class ModelRouter:
             data = client.chat(messages, **kwargs)
             content = _extract(data)
         except Exception as e:
-            # 主网关失败 → 切换国家超算中心兜底（涉密任务不走公域兜底）
-            fb = self._fallback_config(sensitivity)
-            if fb is None:
+            # 主网关失败 → 依次切换兜底网关（涉密任务不走公域兜底）
+            fallbacks = self._fallback_configs(sensitivity)
+            if not fallbacks:
                 raise
-            fb_cfg, fb_cls = fb
-            logger.warning(
-                "llm_primary_failed_fallback tier=%s model=%s error=%.200s fallback_model=%s",
-                cfg.tier,
-                cfg.model,
-                str(e)[:200],
-                fb_cfg.model,
-            )
-            data = fb_cls(fb_cfg).chat(messages, **kwargs)
-            content = _extract(data)
-            meta = data.get("_meta", {})
-            meta.update(
-                {
-                    "tier": "fallback",
-                    "fallback": True,
-                    "fallback_from": cfg.tier,
-                    "fallback_model": fb_cfg.model,
-                    "fallback_error": str(e)[:200],
-                }
-            )
-            data["_meta"] = meta
+            last_err: Exception = e
+            for fb_cfg, fb_cls in fallbacks:
+                try:
+                    logger.warning(
+                        "llm_primary_failed_fallback tier=%s model=%s error=%.200s fallback_model=%s",
+                        cfg.tier,
+                        cfg.model,
+                        str(e)[:200],
+                        fb_cfg.model,
+                    )
+                    data = fb_cls(fb_cfg).chat(messages, **kwargs)
+                    content = _extract(data)
+                    meta = data.get("_meta", {})
+                    meta.update(
+                        {
+                            "tier": "fallback",
+                            "fallback": True,
+                            "fallback_from": cfg.tier,
+                            "fallback_model": fb_cfg.model,
+                            "fallback_error": str(e)[:200],
+                        }
+                    )
+                    data["_meta"] = meta
+                    break
+                except Exception as fe:
+                    last_err = fe
+                    logger.warning(
+                        "llm_fallback_failed model=%s error=%.200s",
+                        fb_cfg.model,
+                        str(fe)[:200],
+                    )
+            else:
+                raise last_err
         return {"content": content, "meta": data.get("_meta", {})}
 
     def structured_complete(
