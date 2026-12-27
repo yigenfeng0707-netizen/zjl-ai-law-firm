@@ -22,11 +22,24 @@ SEAL_COLOR = (200, 30, 30, 255)  # 印泥红
 
 
 def _find_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
-    for candidate in ("C:/Windows/Fonts/simsun.ttc", "C:/Windows/Fonts/msyh.ttc",
-                      "C:/Windows/Fonts/simhei.ttf"):
+    for candidate in (
+        "C:/Windows/Fonts/simsun.ttc",
+        "C:/Windows/Fonts/msyh.ttc",
+        "C:/Windows/Fonts/simhei.ttf",
+        "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+        "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+    ):
         if Path(candidate).exists():
             return ImageFont.truetype(candidate, size)
     return ImageFont.load_default()
+
+
+def _seal_id(org_name: str, seal_no: str) -> str:
+    """确定性印章 ID（跨进程稳定；禁止使用内置 hash()）"""
+    digest = hashlib.sha256(f"{org_name}|{seal_no}".encode()).hexdigest()[:10]
+    return f"seal_{digest}"
 
 
 def generate_seal(org_name: str, seal_no: str = "", out_path: str | None = None) -> str:
@@ -78,7 +91,14 @@ def generate_seal(org_name: str, seal_no: str = "", out_path: str | None = None)
         tw = bbox[2] - bbox[0]
         draw.text((cx - tw / 2, cy + star_r + 28), seal_no, font=no_font, fill=SEAL_COLOR)
 
-    out = out_path or str(Path(tempfile.gettempdir()) / f"seal_{abs(hash(org_name + seal_no)) % 99999}.png")
+    # 演示水印：本模块为本地 PIL 样章，非持牌 CA 电子签章（SPEC LAW-05）
+    wm_font = _find_font(26)
+    wm = Image.new("RGBA", (220, 60), (0, 0, 0, 0))
+    ImageDraw.Draw(wm).text((110, 30), "演示样章", font=wm_font, fill=(200, 30, 30, 170), anchor="mm")
+    wm = wm.rotate(28, expand=True, resample=Image.BICUBIC)
+    img.alpha_composite(wm, (cx - wm.width // 2, cy - wm.height // 2 + 40))
+
+    out = out_path or str(Path(tempfile.gettempdir()) / f"{_seal_id(org_name, seal_no)}.png")
     img.save(out)
     return out
 
@@ -103,14 +123,16 @@ def make_verification_record(file_path: str, org_name: str, seal_no: str,
     """验签留痕记录：文件哈希 + 签章信息 + 时间（谁/何时/哪个文件/哪枚章）"""
     h = hashlib.sha256(Path(file_path).read_bytes()).hexdigest()
     return {
-        "seal_id": f"seal_{abs(hash(org_name + seal_no)) % 99999}",
+        "seal_id": _seal_id(org_name, seal_no),
         "org_name": org_name,
         "seal_no": seal_no,
         "signer": signer,
         "signed_at": datetime.utcnow().isoformat(),
         "file_sha256": h,
         "algorithm": "SHA256",
-        "note": "本地自动生成签章；CA 级合规需接入持牌电子签章服务商",
+        "legal_effect": False,
+        "seal_type": "demo_watermark",
+        "note": "演示样章（PIL 本地生成，非持牌 CA 电子签章），不具法律效力；正式签章须接入持牌电子签章服务商",
     }
 
 

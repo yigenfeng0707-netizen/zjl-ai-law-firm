@@ -24,7 +24,11 @@ from backend.app.schemas import (
 from backend.app.security.jwt_service import (
     create_token_pair,
     decode_token,
+    is_refresh_rotated,
+    is_revoked,
     load_user_roles,
+    mark_refresh_rotated,
+    revoke_session,
     revoke_token,
 )
 from backend.app.security.login_service import (
@@ -134,12 +138,31 @@ def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
 
 @router.post("/refresh", response_model=TokenResponse, summary="刷新令牌")
 def refresh(body: RefreshRequest, request: Request, db: Session = Depends(get_db)):
-    payload = decode_token(body.refresh_token, expected_type="refresh")
+    payload = decode_token(body.refresh_token, expected_type="refresh", check_revoked=False)
+    jti = payload["jti"]
+    sid = payload.get("sid")
+    # 复用检测：已轮换过的 refresh 再次出现 → 判定泄露，吊销整个会话族（SPEC SEC-02）
+    if is_refresh_rotated(jti):
+        revoke_session(sid)
+        write_audit(
+            db, trace_id=request.state.trace_id, actor_id=payload.get("sub"), action="REFRESH_REUSE_DETECTED",
+            resource_type="user", resource_id=payload.get("sub"), result="denied",
+            detail={"sid": sid},
+        )
+        raise AuthError("检测到令牌复用，会话已失效，请重新登录")
+    if is_revoked(jti):
+        raise DomainError("令牌已被吊销", code="TOKEN_REVOKED")
     user = db.get(User, payload["sub"])
     if not user or not user.is_active:
         raise AuthError("用户不可用")
     roles = load_user_roles(db, user.id)
-    access, new_refresh = create_token_pair(user, roles)
+    access, new_refresh = create_token_pair(user, roles, sid=sid)
+    # 轮换：旧 refresh 立即吊销并标记已使用
+    import time as _time
+
+    remaining = max(1, int(payload.get("exp", _time.time() + 60) - _time.time()))
+    revoke_token(jti, expires_in=remaining)
+    mark_refresh_rotated(jti, ttl=remaining)
     return TokenResponse(access_token=access, refresh_token=new_refresh, csrf_token=issue_csrf_token(user.id))
 
 
@@ -147,8 +170,9 @@ def refresh(body: RefreshRequest, request: Request, db: Session = Depends(get_db
 def logout(body: LogoutRequest, request: Request, db: Session = Depends(get_db)):
     """登出时吊销 refresh token（防重放：注销后旧令牌立即可废）"""
     try:
-        payload = decode_token(body.refresh_token, expected_type="refresh")
+        payload = decode_token(body.refresh_token, expected_type="refresh", check_revoked=False)
         revoke_token(payload["jti"])
+        revoke_session(payload.get("sid"))
         write_audit(
             db, trace_id=request.state.trace_id, actor_id=payload["sub"],
             action="LOGOUT", resource_type="user", resource_id=payload["sub"],

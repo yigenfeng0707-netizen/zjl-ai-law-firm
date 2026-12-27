@@ -48,13 +48,15 @@ class OntologyAgent(BaseAgent):
                 candidates.add(t)
 
         # LLM 召回标准化术语（仅候选，最终以本体库命中为准）
+        degraded = False
         if candidates:
-            recalled = self.llm_json(
+            recalled = self.llm_json_optional(
                 "将以下案件术语归一化为标准化法律术语（每词一个最接近的标准术语）。\n\n"
                 f"术语列表：{sorted(candidates)}\n\n"
                 '输出 JSON：{"mappings": {"原术语": "标准化术语"}}'
             )
-            normalized = (recalled.get("mappings") or {})
+            degraded = recalled is None
+            normalized = ((recalled or {}).get("mappings") or {})
         else:
             normalized = {}
 
@@ -68,6 +70,7 @@ class OntologyAgent(BaseAgent):
             "unmapped": unmapped,            # 未命中本体 → 人工澄清
             "clarification_needed": bool(unmapped),
             "normalized_terms": normalized,
+            "llm_degraded": degraded,
             "done": True,
         }
         return {**mark_done(state, self.name), "ontology_result": result}

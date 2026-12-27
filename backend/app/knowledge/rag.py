@@ -65,7 +65,15 @@ def embed(text: str) -> list[float]:
             )
             resp.raise_for_status()
             return resp.json()["data"][0]["embedding"]
-        except Exception as e:  # noqa: BLE001 欠费/超时等 → 回退 Mock，保证知识库可用
+        except Exception as e:  # noqa: BLE001
+            if s.is_production:
+                # SPEC KB-03：生产禁止静默回退 Mock 向量（向量空间不一致会污染检索）
+                logger.error("embed_api_failed_production", error=str(e)[:150])
+                from backend.app.core.utils import DomainError
+
+                raise DomainError(
+                    "向量化服务不可用，生产环境禁止回退 Mock 向量", code="EMBED_UNAVAILABLE"
+                ) from e
             logger.warning("embed_api_failed_fallback_mock", error=str(e)[:150])
     return mock_embed(text)
 

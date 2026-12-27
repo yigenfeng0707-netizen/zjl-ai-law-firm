@@ -9,6 +9,15 @@ from __future__ import annotations
 
 DISCLAIMER = "【AI辅助生成，仅供内部参考，无法律效力，需执业律师终审确认】"
 
+# 显式 AI 生成内容标识（《人工智能生成合成内容标识办法》要求；与免责声明配套展示）
+AI_EXPLICIT_LABEL = "【AI生成】本内容由人工智能辅助生成，须经执业律师终审后对外生效。"
+AI_IMPLICIT_METADATA = {
+    "ai_generated": True,
+    "ai_generated_by": "紫荆莲AI律所平台",
+    "ai_label": AI_EXPLICIT_LABEL,
+    "requires_lawyer_review": True,
+}
+
 # 禁止出现的承诺性表述（SPEC 1.1：禁止"无人律所/AI律师/自动办案/胜诉保障"）
 BANNED_PHRASES = (
     "无人律所", "AI律师", "自动办案", "胜诉保障", "胜诉承诺", "保证胜诉", "包胜诉",

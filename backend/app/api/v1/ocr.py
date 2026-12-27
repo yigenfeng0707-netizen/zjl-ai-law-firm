@@ -1,4 +1,4 @@
-"""OCR API（Windows 自带 OCR：离线、私有、零外部依赖；低置信度人工提示）"""
+"""OCR API（跨平台：Linux Tesseract / Windows 原生 OCR；低置信度人工提示）"""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from pydantic import BaseModel
 from backend.app.api.v1.deps import require_perms
 from backend.app.core.utils import DomainError, gen_id
 from backend.app.models import User
-from backend.app.ocr.windows_ocr import windows_ocr
+from backend.app.ocr.engine import recognize_image
 
 router = APIRouter(tags=["OCR"])
 
@@ -31,7 +31,7 @@ async def recognize(file: UploadFile = File(...),
     tmp = Path(tempfile.gettempdir()) / f"zjl_ocr_{gen_id()}{suffix}"
     tmp.write_bytes(data)
     try:
-        result = windows_ocr(str(tmp))
+        result = recognize_image(str(tmp))
     finally:
         tmp.unlink(missing_ok=True)
     result["file_name"] = file.filename
@@ -58,7 +58,7 @@ def recognize_b64(body: OcrB64Request,
     tmp = Path(tempfile.gettempdir()) / f"zjl_ocr_{gen_id()}{suffix}"
     tmp.write_bytes(data)
     try:
-        result = windows_ocr(str(tmp))
+        result = recognize_image(str(tmp))
     finally:
         tmp.unlink(missing_ok=True)
     result["file_name"] = body.file_name

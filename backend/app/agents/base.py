@@ -53,37 +53,83 @@ class AgentContext:
 
 
 class CircuitBreaker:
-    """每 Agent 一个熔断器（进程内；生产多实例可迁移 Redis 计数）"""
+    """每 Agent 一个熔断器：Redis 共享状态（多实例/多 worker 一致），Redis 不可用时退回进程内"""
 
-    THRESHOLD = 5          # 连续失败阈值
+    THRESHOLD = 5           # 连续失败阈值
     COOLDOWN_SECONDS = 300  # 熔断冷却（半开）
 
     def __init__(self):
         self.failures = 0
         self.opened_at: float | None = None
         self._lock = threading.Lock()
+        self._agent: str | None = None
+
+    @staticmethod
+    def _k(agent_name: str) -> tuple[str, str]:
+        return f"zjl:cb:{agent_name}:failures", f"zjl:cb:{agent_name}:open_until"
 
     def check(self, agent_name: str) -> None:
+        self._agent = agent_name
+        # 1) 共享 Redis 状态
+        try:
+            from backend.app.security.redis_client import get_redis
+
+            r = get_redis()
+            k_fail, k_open = self._k(agent_name)
+            open_until = float(r.get(k_open) or 0)
+            if open_until > time.time():
+                raise CircuitOpenError(agent_name)
+            if open_until:
+                r.delete(k_open, k_fail)  # 冷却结束：半开放行一次试探
+        except CircuitOpenError:
+            raise
+        except Exception:  # noqa: BLE001 Redis 异常退回本地状态
+            pass
+        # 2) 本地兜底状态
         with self._lock:
             if self.opened_at is None:
                 return
-            if time.monotonic() - self.opened_at > self.COOLDOWN_SECONDS:
-                logger.info("circuit_half_open", agent=agent_name)  # 半开：放行一次试探
+            if time.time() - self.opened_at > self.COOLDOWN_SECONDS:
+                logger.info("circuit_half_open", agent=agent_name)
                 self.opened_at = None
                 self.failures = 0
                 return
             raise CircuitOpenError(agent_name)
 
     def record_success(self) -> None:
+        agent = self._agent
         with self._lock:
             self.failures = 0
             self.opened_at = None
+        if agent:
+            try:
+                from backend.app.security.redis_client import get_redis
+
+                r = get_redis()
+                k_fail, k_open = self._k(agent)
+                r.delete(k_fail, k_open)
+            except Exception:  # noqa: BLE001
+                pass
 
     def record_failure(self, agent_name: str) -> None:
+        self._agent = agent_name
         with self._lock:
             self.failures += 1
-            if self.failures >= self.THRESHOLD:
-                self.opened_at = time.monotonic()
+            local_open = self.failures >= self.THRESHOLD
+            if local_open:
+                self.opened_at = time.time()
+        try:
+            from backend.app.security.redis_client import get_redis
+
+            r = get_redis()
+            k_fail, k_open = self._k(agent_name)
+            n = r.incr(k_fail)
+            r.expire(k_fail, self.COOLDOWN_SECONDS * 2)
+            if int(n) >= self.THRESHOLD:
+                r.set(k_open, time.time() + self.COOLDOWN_SECONDS, ex=self.COOLDOWN_SECONDS)
+                logger.error("circuit_opened", agent=agent_name, failures=int(n))
+        except Exception:  # noqa: BLE001
+            if local_open:
                 logger.error("circuit_opened", agent=agent_name, failures=self.failures)
 
 
@@ -236,11 +282,24 @@ class BaseAgent:
     def llm_complete(self, prompt: str, *, system: str | None = None) -> dict:
         from orchestrator.model_router import Complexity, Sensitivity, get_model_router
 
+        from backend.app.security.prompt_guard import (
+            SECURITY_SYSTEM_PROMPT,
+            detect_prompt_injection,
+        )
+
+        hits = detect_prompt_injection(prompt)
+        if hits:
+            logger.warning("prompt_injection_blocked", agent=self.name, patterns=hits)
+            raise DomainError(
+                f"检测到疑似提示注入指令（{','.join(hits)}），已阻断并转人工处理",
+                code="PROMPT_INJECTION_DETECTED",
+            )
+        guarded_system = f"{system}\n\n{SECURITY_SYSTEM_PROMPT}" if system else SECURITY_SYSTEM_PROMPT
         return get_model_router().complete(
             prompt,
             complexity=Complexity(self.complexity),
             sensitivity=Sensitivity(self.sensitivity),
-            system=system,
+            system=guarded_system,
         )
 
     def llm_json(self, prompt: str, *, schema_hint: dict | None = None) -> dict:
@@ -272,4 +331,18 @@ class BaseAgent:
         start, end = content.find("{"), content.rfind("}")
         if start == -1 or end == -1:
             raise ValueError("no JSON object found")
-        return json.loads(content[start : end + 1])
+        data = json.loads(content[start : end + 1])
+        if not isinstance(data, dict):
+            raise ValueError("JSON output must be an object")
+        return data
+
+    def llm_json_optional(self, prompt: str, *, schema_hint: dict | None = None) -> dict | None:
+        """结构化 LLM 输出（失败安全）：解析/调用失败返回 None 由调用方走确定性降级；
+        提示注入等安全领域错误必须上抛阻断，不得降级绕过。"""
+        try:
+            return self.llm_json(prompt, schema_hint=schema_hint)
+        except DomainError:
+            raise
+        except Exception as e:  # noqa: BLE001
+            logger.warning("llm_json_degraded", agent=self.name, error=str(e)[:200])
+            return None

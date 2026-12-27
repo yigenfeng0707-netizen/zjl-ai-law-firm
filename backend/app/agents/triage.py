@@ -57,13 +57,15 @@ class TriageAgent(BaseAgent):
 
         # 类型归类（LLM 辅助，规则兜底）
         category = case_type or "其他"
+        degraded = False
         if not case_type:
-            classified = self.llm_json(
+            classified = self.llm_json_optional(
                 "对以下案件做类型归类，输出 JSON："
                 '{"category": "民事/商事/劳动/刑事/行政/其他之一", "risk_level": "low/medium/high/critical之一"}\n\n'
                 f"案件信息：{text[:2000]}"
             )
-            category = classified.get("category", "其他")
+            degraded = classified is None
+            category = (classified or {}).get("category", "其他")
 
         # 风险等级：规则从高到低匹配（语义依据见各关键词表）
         risk_level = "medium"
@@ -84,6 +86,7 @@ class TriageAgent(BaseAgent):
             "force_manual": bool(force_manual_hits),
             "force_manual_hits": force_manual_hits,
             "auto_capable": not force_manual_hits,  # 强制人工 → 零自动化交付（SPEC 1.2.2）
+            "llm_degraded": degraded,
             "done": True,
         }
         return {**mark_done(state, self.name), "triage_result": result, "force_manual": bool(force_manual_hits)}

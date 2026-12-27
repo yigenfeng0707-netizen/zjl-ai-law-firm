@@ -28,7 +28,7 @@ class FactAgent(BaseAgent):
         intake = state.get("intake_result") or {}
         raw_text = state.get("client_input", {}).get("description", "") + "\n" + intake.get("summary", "")
 
-        extracted = self.llm_json(
+        extracted = self.llm_json_optional(
             "从以下案件材料中抽取结构化事实。每条事实必须绑定原文出处（evidence_quote 为原文片段，"
             "禁止改写原文），并标注事实来源。\n\n"
             f"案件材料：{raw_text[:6000]}\n\n"
@@ -39,6 +39,21 @@ class FactAgent(BaseAgent):
             '"contradictions": [{"fact_ids": ["F1","F2"], "description": "矛盾描述"}]'
             "}"
         )
+
+        degraded = extracted is None
+        if degraded:
+            # 失败安全降级：按句切分原文，逐句作为有出处事实（不生成结论）
+            import re as _re
+
+            sents = [x.strip() for x in _re.split(r"[。；;\n]", raw_text) if len(x.strip()) >= 4][:10]
+            extracted = {
+                "facts": [
+                    {"id": f"F{i+1}", "subject": "", "action": x, "time": None,
+                     "evidence_quote": x, "source": "委托描述"}
+                    for i, x in enumerate(sents)
+                ],
+                "timeline": [], "contradictions": [],
+            }
 
         facts = extracted.get("facts") or []
         # 一致性硬校验：无原文出处的事实一律剔除（SPEC 1.2.3 一致性 100%）
@@ -51,6 +66,7 @@ class FactAgent(BaseAgent):
             "contradictions": extracted.get("contradictions") or [],
             "ungrounded_facts_removed": ungrounded,
             "fact_count": len(grounded),
+            "llm_degraded": degraded,
             "done": True,
         }
         return {**mark_done(state, self.name), "fact_result": result}

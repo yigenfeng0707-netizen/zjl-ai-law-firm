@@ -129,9 +129,11 @@ class QAGateAgent(BaseAgent):
         gate("G8", "强制人工业务零自动化", not (force_manual and draft_content),
              "强制人工案件不得生成自动化交付草稿")
 
-        # G9 对抗完成
-        gate("G9", "红队对抗", (state.get("redteam_rounds") or 0) >= 1 or bool(state.get("redteam_result")),
-             f"rounds={state.get('redteam_rounds', 0)}")
+        # G9 对抗完成（红队 LLM 降级不算完成，失败安全转人工）
+        redteam_result = state.get("redteam_result") or {}
+        redteam_ok = bool(redteam_result) and not redteam_result.get("degraded")
+        gate("G9", "红队对抗", redteam_ok and ((state.get("redteam_rounds") or 0) >= 1),
+             f"rounds={state.get('redteam_rounds', 0)} degraded={redteam_result.get('degraded', False)}")
 
         # G10 模板合规
         gate("G10", "版本化模板", bool(draft.get("template_code")) if draft_content else True,

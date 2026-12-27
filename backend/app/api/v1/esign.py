@@ -22,14 +22,18 @@ from backend.app.ocr.seal import generate_seal, make_verification_record, stamp_
 router = APIRouter(tags=["电子签章"])
 
 
-@router.post("/esign/seal/generate", summary="自动生成电子公章（PNG base64）")
+@router.post("/esign/seal/generate", summary="生成演示样章（PNG base64，非法律效力电子签章）")
 def generate(user: User = Depends(require_perms("esign:seal")),
              db: Session = Depends(get_db)):
     s = get_settings()
     png_path = generate_seal(s.seal_org_name, s.seal_no)
     b64 = base64.b64encode(Path(png_path).read_bytes()).decode()
-    return {"seal_id": f"seal_{abs(hash(s.seal_org_name + s.seal_no)) % 99999}",
+    from backend.app.ocr.seal import _seal_id
+
+    return {"seal_id": _seal_id(s.seal_org_name, s.seal_no),
             "org_name": s.seal_org_name, "seal_no": s.seal_no,
+            "legal_effect": False, "seal_type": "demo_watermark",
+            "note": "演示样章（PIL 本地生成），不具法律效力；正式签章须接入持牌电子签章服务商",
             "png_base64": b64}
 
 
@@ -38,7 +42,7 @@ class SealRequest(BaseModel):
     document_b64: str  # 文档图片 base64（PNG/JPG）
 
 
-@router.post("/esign/seal/stamp", summary="盖章并生成验签记录（谁/何时/哪个文件/哪枚章）")
+@router.post("/esign/seal/stamp", summary="演示样章盖章并留痕（非法律效力，CA 接入后替换）")
 def stamp(body: SealRequest,
           user: User = Depends(require_perms("esign:seal")),
           db: Session = Depends(get_db)):
@@ -66,6 +70,8 @@ def stamp(body: SealRequest,
     db.commit()
     return {
         "seal_record_id": row.id,
+        "legal_effect": False,
+        "seal_type": "demo_watermark",
         "verification": record,
         "stamped_b64": base64.b64encode(Path(stamped_path).read_bytes()).decode(),
     }
@@ -82,6 +88,7 @@ def records(file_sha256: str | None = None,
     return {"items": [{
         "id": r.id, "org_name": r.org_name, "seal_no": r.seal_no, "signer": r.signer,
         "file_sha256": r.file_sha256, "file_name": r.file_name, "algorithm": r.algorithm,
+        "legal_effect": False, "seal_type": "demo_watermark",
         "created_at": r.created_at.isoformat() if r.created_at else None,
     } for r in rows]}
 

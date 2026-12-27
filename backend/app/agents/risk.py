@@ -56,7 +56,7 @@ class RiskAgent(BaseAgent):
 
         # ---- 第二层：LLM 深度分析（必须绑定依据） ----
         llm_risks: list[dict] = []
-        analysis = self.llm_json(
+        analysis = self.llm_json_optional(
             "对以下案件进行全维度法律风险识别。每条风险必须给出依据（法条/事实出处）。\n\n"
             f"案件材料：{full_text[:5000]}\n"
             f"已识别事实：{[f.get('action') for f in (fact.get('facts') or [])[:10]]}\n\n"
@@ -66,7 +66,8 @@ class RiskAgent(BaseAgent):
             '"basis": "依据（法条或事实，禁止无依据）"}]'
             "}"
         )
-        for r in analysis.get("risks") or []:
+        degraded = analysis is None
+        for r in (analysis or {}).get("risks") or []:
             if not r.get("basis"):
                 continue  # 无依据风险一律剔除（铁律③）
             llm_risks.append({
@@ -90,6 +91,7 @@ class RiskAgent(BaseAgent):
             "llm_risk_count": len(llm_risks),
             "top_severity": top_severity,
             "risk_level": top_severity,
+            "llm_degraded": degraded,
             "done": True,
         }
         return {**mark_done(state, self.name), "risk_result": result}

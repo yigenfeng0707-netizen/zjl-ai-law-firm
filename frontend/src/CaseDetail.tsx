@@ -70,7 +70,12 @@ function Citations({ research }: { research: any }) {
 
 function Draft({ draft }: { draft: any }) {
   if (!draft?.content) return <p className="hint">无草稿</p>
-  return <pre className="report">{draft.content}</pre>
+  return (
+    <div>
+      <p className="hint">【AI生成】本内容由人工智能辅助生成，须经执业律师终审后对外生效。</p>
+      <pre className="report">{draft.content}</pre>
+    </div>
+  )
 }
 
 function Gate({ gate }: { gate: any }) {

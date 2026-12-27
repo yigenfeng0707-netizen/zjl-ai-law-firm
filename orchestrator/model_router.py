@@ -259,6 +259,52 @@ class ModelRouter:
         cfgs = self._fallback_configs(sensitivity)
         return cfgs[0] if cfgs else None
 
+    def _budget_key(self) -> str:
+        from datetime import date
+
+        return f"zjl:llm:tokens:{date.today().isoformat()}"
+
+    def _enforce_budget(self) -> None:
+        """全局日 token 预算护栏（SPEC SEC-04）；Redis 不可用时放行（不阻断业务）"""
+        budget = int(getattr(self.settings, "llm_daily_token_budget", 0) or 0)
+        if budget <= 0:
+            return
+        try:
+            from backend.app.security.redis_client import get_redis
+
+            used = int(get_redis().get(self._budget_key()) or 0)
+        except Exception:  # noqa: BLE001
+            return
+        if used >= budget:
+            from backend.app.core.utils import DomainError
+
+            raise DomainError(
+                f"LLM 日 token 预算已用尽（{used}/{budget}），请明日再试或调整预算",
+                code="LLM_BUDGET_EXCEEDED",
+            )
+
+    def _record_usage(self, data: dict, content: str, prompt: str) -> None:
+        budget = int(getattr(self.settings, "llm_daily_token_budget", 0) or 0)
+        if budget <= 0:
+            return
+        usage = data.get("usage") if isinstance(data, dict) else None
+        total = 0
+        if isinstance(usage, dict):
+            total = int(usage.get("total_tokens") or 0) or int(usage.get("input_tokens") or 0) + int(
+                usage.get("output_tokens") or 0
+            )
+        if total <= 0:
+            total = max(1, (len(prompt) + len(content)) // 2)  # 无 usage 时按字符估算
+        try:
+            from backend.app.security.redis_client import get_redis
+
+            r = get_redis()
+            key = self._budget_key()
+            r.incrby(key, total)
+            r.expire(key, 2 * 86400)
+        except Exception:  # noqa: BLE001
+            pass
+
     def complete(
         self,
         prompt: str,
@@ -274,7 +320,13 @@ class ModelRouter:
         if system:
             messages.append({"role": "system", "content": system})
         messages.append({"role": "user", "content": prompt})
-        client = client_cls(cfg)
+        self._enforce_budget()
+        timeout = getattr(self.settings, "llm_timeout_seconds", 60.0)
+        client = (
+            MockLLMClient(cfg)
+            if client_cls is MockLLMClient
+            else client_cls(cfg, timeout=timeout)
+        )
 
         def _extract(d: dict) -> str:
             choices = d.get("choices") if isinstance(d, dict) else None
@@ -307,7 +359,12 @@ class ModelRouter:
                         str(e)[:200],
                         fb_cfg.model,
                     )
-                    data = fb_cls(fb_cfg).chat(messages, **kwargs)
+                    fb_client = (
+                        fb_cls(fb_cfg)
+                        if fb_cls is MockLLMClient
+                        else fb_cls(fb_cfg, timeout=timeout)
+                    )
+                    data = fb_client.chat(messages, **kwargs)
                     content = _extract(data)
                     meta = data.get("_meta", {})
                     meta.update(
@@ -330,6 +387,7 @@ class ModelRouter:
                     )
             else:
                 raise last_err
+        self._record_usage(data, content, prompt)
         return {"content": content, "meta": data.get("_meta", {})}
 
     def structured_complete(

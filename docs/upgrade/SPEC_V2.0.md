@@ -13,7 +13,7 @@
 | 专家角色 | 一句话判断 | 关键论据 |
 |---|---|---|
 | 首席架构师 | 功能闭环已成立，但**可靠性工程缺位**：单机、无定时备份、CI 失效、告警未落地，当前更像"能跑通的演示系统"而非"可托付的生产系统"。 | 生产 crontab 仅有 acme.sh；`compose.prod` 无 Prometheus/Grafana；CI 监听 `main/develop` 而仓库分支是 `master` |
-| 法律科技专家 | "16 Agent"目前**只有 2 个真正调用 LLM**（research 摘要、draft 填充），其余为规则/模板；知识库仅 17 部法规、2 个案例，无法支撑"全自动法律推理"。 | `grep llm_complete` 仅命中 `research.py`、`draft.py`；`knowledge/seed.py` 规模 |
+| 法律科技专家 | 8 个 Agent 已调用 LLM（intake/fact/triage/ontology/research/risk/red_team/draft），但**缺失败安全降级与注入防护**；知识库仅 17 部法规、2 个案例，覆盖不足。 | `grep llm_json\|llm_complete` 命中 8 个文件；`knowledge/seed.py` 规模（2026-12-27 复核修正） |
 | 安全合规专家 | 安全底座（RBAC/字段加密/审计哈希链/防重放）扎实，但**合规产品化缺口明显**：AI 生成内容标识、电子签章资质、个保法数据主体权利、涉密模型不可用。 | 签章为 PIL 本地绘图；`LLM_PRIVATE_ENABLED=false`；无数据导出/删除接口 |
 | 质量评测专家 | 540 黄金集由 18 个模板合成，**存在"高分自证"风险**；缺真实律师标注集、缺线上漂移监测、缺前端/E2E 测试。 | `quality/generate_golden_set.py` 模板变体；`frontend` 无测试 |
 | 前端体验专家 | 工作台可用但单薄：缺文书在线编辑/批注/版本对比、缺上传-识别-入卷闭环、缺错误边界与 E2E。 | `frontend/src` 约 1061 行，4 个页面文件；生产 OCR 报错 |
@@ -54,7 +54,7 @@
 
 | ID | 问题 | 证据 | 影响 |
 |---|---|---|---|
-| P1-1 | 16 Agent 仅 2 个调用 LLM | `research.py:60`、`draft.py:69`；其余为规则/关键词 | "AI 律所"含金量不足，复杂案件泛化差 |
+| P1-1 | Agent 缺 LLM 失败安全降级与注入防护（复核修正：8 个 Agent 已调用 LLM） | `intake/fact/triage/risk/ontology/red_team` 直接 `llm_json`，LLM 异常即整节点失败；用户材料无注入检测 | 网关抖动导致案件直接降级人工；材料可诱导模型越权 |
 | P1-2 | 知识库规模过薄且无更新机制 | 17 法规 / 2 指导案例 / 5 模板 / 8 风险规则；无后台维护/审核/版本 | 覆盖不了真实业务，引用易失效 |
 | P1-3 | 评测集为模板合成 | `quality/generate_golden_set.py` 18 模板 × 变体；无真实律师标注、无线上漂移监测 | 指标虚高，无法证明真实效果 |
 | P1-4 | MinIO 完全未接入 | 后端仅 `config.py` 出现 minio；文件走 base64/临时目录 | 证据/文书/OCR 结果无持久化、无加密版本管理 |

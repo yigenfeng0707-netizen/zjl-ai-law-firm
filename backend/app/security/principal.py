@@ -10,7 +10,8 @@ class Principal:
     user_id: str
     username: str
     roles: list[str] = field(default_factory=list)
-    token_id: str = ""          # JWT id（吊销依据）
+    token_id: str = ""
+    sid: str = ""          # JWT id（吊销依据）
     ip: str | None = None
     user_agent: str | None = None
 

@@ -28,7 +28,7 @@ class IntakeAgent(BaseAgent):
         client_input = state.get("client_input") or {}
         description = client_input.get("description", "")
 
-        extracted = self.llm_json(
+        extracted = self.llm_json_optional(
             "从以下客户委托描述中抽取结构化信息。\n\n"
             f"客户描述：{description}\n\n"
             "输出 JSON：{"
@@ -42,6 +42,14 @@ class IntakeAgent(BaseAgent):
             "}"
         )
 
+        degraded = extracted is None
+        if degraded:
+            # 失败安全：LLM 不可用时不编造字段，按信息不全转补件/人工
+            extracted = {
+                "case_type": "", "opposing_party": "", "demands": [],
+                "facts": description[:500], "parties": [], "materials": [],
+                "missing_info": list(REQUIRED_INFO),
+            }
         # 信息核验：缺项必须生成补件清单，不得静默推进
         missing = list(extracted.get("missing_info") or [])
         for key in REQUIRED_INFO:
@@ -57,6 +65,7 @@ class IntakeAgent(BaseAgent):
             "materials": extracted.get("materials", []),
             "missing_info": missing,
             "complete": not missing,
+            "llm_degraded": degraded,
             "done": True,
         }
         return {**mark_done(state, self.name), "intake_result": result}

@@ -224,7 +224,7 @@ export function Tools() {
       <h1>工具箱</h1>
       <div className="row" style={{ gap: 12, marginBottom: 16 }}>
         <button className={tab === 'ocr' ? 'link active' : 'link'} onClick={() => setTab('ocr')}>OCR 识别</button>
-        <button className={tab === 'seal' ? 'link active' : 'link'} onClick={() => setTab('seal')}>电子签章</button>
+        <button className={tab === 'seal' ? 'link active' : 'link'} onClick={() => setTab('seal')}>演示签章</button>
       </div>
       {tab === 'ocr' ? <Ocr /> : <Seal />}
       </div>
@@ -254,7 +254,7 @@ function Ocr() {
     <>
       <div className="card">
         <input type="file" accept="image/png,image/jpeg,image/bmp" onChange={e => e.target.files?.[0] && upload(e.target.files[0])} />
-        <p className="hint">Windows 自带 OCR · 离线识别 · 数据不出本机 · 低置信度自动提示人工复核</p>
+        <p className="hint">跨平台 OCR（Linux Tesseract / Windows 原生）· 低置信度自动提示人工复核</p>
       </div>
       {busy && <p className="hint">识别中…</p>}
       {err && <p className="error">{err}</p>}
@@ -336,7 +336,7 @@ function Seal() {
           ))}
         </div>
       )}
-      <p className="hint">CA 证书级合规需接入持牌电子签章服务商；当前为本地自动生成方案，验签字段已按服务商接口预留。</p>
+      <p className="hint">当前为演示样章（PIL 本地生成，带「演示样章」水印），不具法律效力；正式签章须接入持牌 CA 电子签章服务商。</p>
     </>
   )
 }

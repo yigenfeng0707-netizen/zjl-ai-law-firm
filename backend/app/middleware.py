@@ -99,6 +99,9 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
         duration_ms = (time.perf_counter() - start) * 1000
         response.headers["X-Trace-Id"] = trace_id
         response.headers["X-Response-Time-ms"] = f"{duration_ms:.1f}"
+        # 隐式 AI 生成内容标识（《人工智能生成合成内容标识办法》）：机器可读响应头
+        response.headers["X-AI-Generated"] = "true"
+        response.headers["X-AI-Generated-By"] = "zjl-law-ai-platform"
 
         # Prometheus 指标（SPEC 1.7）
         try:

@@ -36,7 +36,7 @@ class RedTeamAgent(BaseAgent):
             f"- {c.get('chunk_text', '')[:100]}" for c in (research.get("citations") or [])[:8]
         )
 
-        attack = self.llm_json(
+        attack = self.llm_json_optional(
             "你是对方当事人的代理律师。请全力攻击以下案件的薄弱点：\n\n"
             f"我方事实：\n{fact_lines or '（无）'}\n\n"
             f"我方法律依据：\n{citations or '（无）'}\n\n"
@@ -49,11 +49,15 @@ class RedTeamAgent(BaseAgent):
             "}"
         )
 
+        degraded = attack is None
+        attack = attack or {"attacks": [], "missing_evidence": [], "overall_assessment": "LLM 不可用，红队对抗已降级"}
         result = {
             "attacks": attack.get("attacks") or [],
             "missing_evidence": attack.get("missing_evidence") or [],
             "overall_assessment": attack.get("overall_assessment", ""),
             "round": state.get("redteam_rounds", 0) + 1,
+            "llm_degraded": degraded,
+            "degraded": degraded,
             "done": True,
         }
         return {

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
@@ -21,7 +22,8 @@ router = APIRouter(tags=["支付"])
 
 class OrderCreate(BaseModel):
     subject: str = Field(min_length=2, max_length=255)
-    amount: float = Field(gt=0, le=10_000_000)
+    # 金额全程 Decimal（禁止二进制浮点误差，SPEC T-29）
+    amount: Decimal = Field(gt=0, le=Decimal("10000000"), decimal_places=2, max_digits=12)
     case_id: str | None = None
     client_id: str | None = None
 

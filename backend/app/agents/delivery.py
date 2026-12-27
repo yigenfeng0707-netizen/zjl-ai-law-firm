@@ -13,6 +13,7 @@ from __future__ import annotations
 from backend.app.agents.base import AgentContext, BaseAgent
 from backend.app.agents.state import mark_done
 from backend.app.core.utils import gen_id, utcnow
+from backend.app.disclaimer import AI_EXPLICIT_LABEL, AI_IMPLICIT_METADATA
 
 
 class DeliveryAgent(BaseAgent):
@@ -48,11 +49,15 @@ class DeliveryAgent(BaseAgent):
                     "content": draft.get("content", ""),
                     "template_code": draft.get("template_code"),
                     "disclaimer": True,
+                    "ai_label": AI_EXPLICIT_LABEL,
+                    "ai_metadata": dict(AI_IMPLICIT_METADATA),
                 },
             ],
             "reviewer_id": lawyer.get("reviewer_id"),
             "reviewer_comments": lawyer.get("comments", ""),
             "gate_passed": True,
+            "ai_label": AI_EXPLICIT_LABEL,
+            "ai_metadata": dict(AI_IMPLICIT_METADATA),
             "delivered_at": utcnow().isoformat(),
             "done": True,
         }
