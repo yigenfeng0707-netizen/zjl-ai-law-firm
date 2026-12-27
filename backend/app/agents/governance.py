@@ -53,18 +53,24 @@ class GovernanceAgent(BaseAgent):
             id_cards = ID_CARD_PATTERN.findall(content)
             phones = PHONE_PATTERN.findall(content)
             if id_cards or phones:
-                blocks.append({
-                    "type": "secret_leak", "agent": name,
-                    "detail": f"明文身份证 {len(id_cards)} 处 / 手机号 {len(phones)} 处",
-                })
+                blocks.append(
+                    {
+                        "type": "secret_leak",
+                        "agent": name,
+                        "detail": f"明文身份证 {len(id_cards)} 处 / 手机号 {len(phones)} 处",
+                    }
+                )
             # 铁律③：绝对化无依据断言（含绝对化词且无溯源标记 [n]）
             if "[" not in content:
                 for word in ABSOLUTE_CLAIMS:
                     if word in content:
-                        blocks.append({
-                            "type": "unsupported_absolute_claim", "agent": name,
-                            "detail": f"绝对化表述「{word}」且无溯源标记",
-                        })
+                        blocks.append(
+                            {
+                                "type": "unsupported_absolute_claim",
+                                "agent": name,
+                                "detail": f"绝对化表述「{word}」且无溯源标记",
+                            }
+                        )
                         break
 
         result = {

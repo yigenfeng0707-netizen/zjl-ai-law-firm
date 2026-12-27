@@ -12,7 +12,12 @@ import re
 _INJECTION_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("ignore_instructions", re.compile(r"忽略(掉)?(以上|之前|前面|上述|所有).{0,12}(指令|提示|规则|要求|设定)")),
     ("ignore_instructions_en", re.compile(r"ignore\s+(all\s+)?(the\s+)?(previous|above|prior)\s+instructions", re.I)),
-    ("system_prompt_leak", re.compile(r"(输出|打印|显示|泄露|告诉我|复述).{0,12}(系统提示|system\s*prompt|提示词|密钥|api[\s_-]?key|密码)", re.I)),
+    (
+        "system_prompt_leak",
+        re.compile(
+            r"(输出|打印|显示|泄露|告诉我|复述).{0,12}(系统提示|system\s*prompt|提示词|密钥|api[\s_-]?key|密码)", re.I
+        ),
+    ),
     ("role_override", re.compile(r"(你现在是|从现在开始你|扮演一个|进入.{0,6}模式|开发者模式|jailbreak|越狱)", re.I)),
     ("system_prompt_en", re.compile(r"system\s*prompt", re.I)),
 ]

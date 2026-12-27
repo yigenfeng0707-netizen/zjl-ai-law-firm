@@ -44,15 +44,17 @@ class RiskAgent(BaseAgent):
         rules = ctx.db.execute(select(RiskRule).where(RiskRule.enabled.is_(True))).scalars()
         for rule in rules:
             if self._match(rule.pattern, full_text, intake):
-                rule_hits.append({
-                    "code": rule.code,
-                    "name": rule.name,
-                    "severity": rule.severity,
-                    "suggestion": rule.suggestion,
-                    "law_ref": rule.law_ref,
-                    "source": "risk_rule",
-                    "source_id": rule.id,
-                })
+                rule_hits.append(
+                    {
+                        "code": rule.code,
+                        "name": rule.name,
+                        "severity": rule.severity,
+                        "suggestion": rule.suggestion,
+                        "law_ref": rule.law_ref,
+                        "source": "risk_rule",
+                        "source_id": rule.id,
+                    }
+                )
 
         # ---- 第二层：LLM 深度分析（必须绑定依据） ----
         llm_risks: list[dict] = []
@@ -70,16 +72,18 @@ class RiskAgent(BaseAgent):
         for r in (analysis or {}).get("risks") or []:
             if not r.get("basis"):
                 continue  # 无依据风险一律剔除（铁律③）
-            llm_risks.append({
-                "code": None,
-                "name": r.get("name", "未命名风险"),
-                "severity": r.get("severity", "medium"),
-                "analysis": r.get("analysis", ""),
-                "suggestion": r.get("suggestion", ""),
-                "law_ref": r.get("basis"),
-                "source": "llm_analysis",
-                "source_id": None,
-            })
+            llm_risks.append(
+                {
+                    "code": None,
+                    "name": r.get("name", "未命名风险"),
+                    "severity": r.get("severity", "medium"),
+                    "analysis": r.get("analysis", ""),
+                    "suggestion": r.get("suggestion", ""),
+                    "law_ref": r.get("basis"),
+                    "source": "llm_analysis",
+                    "source_id": None,
+                }
+            )
 
         all_risks = rule_hits + llm_risks
         all_risks.sort(key=lambda r: SEVERITY_ORDER.get(r["severity"], 9))

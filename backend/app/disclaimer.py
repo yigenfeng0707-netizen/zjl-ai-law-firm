@@ -20,8 +20,16 @@ AI_IMPLICIT_METADATA = {
 
 # 禁止出现的承诺性表述（SPEC 1.1：禁止"无人律所/AI律师/自动办案/胜诉保障"）
 BANNED_PHRASES = (
-    "无人律所", "AI律师", "自动办案", "胜诉保障", "胜诉承诺", "保证胜诉", "包胜诉",
-    "必胜", "稳赢", "100%胜诉",
+    "无人律所",
+    "AI律师",
+    "自动办案",
+    "胜诉保障",
+    "胜诉承诺",
+    "保证胜诉",
+    "包胜诉",
+    "必胜",
+    "稳赢",
+    "100%胜诉",
 )
 
 
@@ -56,7 +64,7 @@ def check_banned_phrases(content: str) -> list[str]:
             idx = content.find(phrase, start)
             if idx == -1:
                 break
-            prefix = content[max(0, idx - 6):idx]
+            prefix = content[max(0, idx - 6) : idx]
             if not any(neg in prefix for neg in _NEGATIONS):
                 flagged = True
                 break

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from typing import Generator
+from collections.abc import Generator
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
@@ -25,7 +25,7 @@ def _database_url() -> str:
 
 engine = create_engine(
     _database_url(),
-    pool_pre_ping=True,     # 连接断开自动重连
+    pool_pre_ping=True,  # 连接断开自动重连
     pool_size=20,
     max_overflow=10,
     echo=False,

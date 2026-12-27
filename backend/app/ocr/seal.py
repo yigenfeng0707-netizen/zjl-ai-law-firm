@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """电子签章（SPEC 阶段四：自动生成 + 验签留痕）
 
 - 自动生成圆形公章 PNG（单位名 + 签章编号 + 五角星）
@@ -103,8 +102,7 @@ def generate_seal(org_name: str, seal_no: str = "", out_path: str | None = None)
     return out
 
 
-def stamp_seal(document_path: str, seal_png_path: str, out_path: str,
-               position: tuple[int, int] = (-1, -1)) -> str:
+def stamp_seal(document_path: str, seal_png_path: str, out_path: str, position: tuple[int, int] = (-1, -1)) -> str:
     """把印章盖到文档图片上（右上角默认；PDF 场景先转图片或由前端叠加）"""
     doc = Image.open(document_path).convert("RGBA")
     seal = Image.open(seal_png_path).convert("RGBA")
@@ -118,8 +116,7 @@ def stamp_seal(document_path: str, seal_png_path: str, out_path: str,
     return out_path
 
 
-def make_verification_record(file_path: str, org_name: str, seal_no: str,
-                             signer: str) -> dict:
+def make_verification_record(file_path: str, org_name: str, seal_no: str, signer: str) -> dict:
     """验签留痕记录：文件哈希 + 签章信息 + 时间（谁/何时/哪个文件/哪枚章）"""
     h = hashlib.sha256(Path(file_path).read_bytes()).hexdigest()
     return {

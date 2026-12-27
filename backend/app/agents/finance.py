@@ -37,9 +37,7 @@ class FinanceAgent(BaseAgent):
         return ["case_id", "delivery_result"]
 
     def run(self, state: dict, ctx: AgentContext) -> dict:
-        runs = ctx.db.execute(
-            select(AgentRun).where(AgentRun.case_id == state["case_id"])
-        ).scalars()
+        runs = ctx.db.execute(select(AgentRun).where(AgentRun.case_id == state["case_id"])).scalars()
 
         by_tier: dict[str, dict] = {}
         total_duration = 0
@@ -62,10 +60,7 @@ class FinanceAgent(BaseAgent):
             # mock 模式无真实 token；按耗时估算（仅成本核算口径，非计费依据）
             slot["tokens_est"] += int((r.duration_ms or 0) / 10)
 
-        model_cost = sum(
-            slot["tokens_est"] / 1000.0 * MODEL_TARIFF.get(tier, 0.008)
-            for tier, slot in by_tier.items()
-        )
+        model_cost = sum(slot["tokens_est"] / 1000.0 * MODEL_TARIFF.get(tier, 0.008) for tier, slot in by_tier.items())
         bill_amount = round(BASE_SERVICE_FEE + model_cost, 2)
         try:
             from backend.app.metrics import CASE_COST, MODEL_COST
@@ -74,7 +69,7 @@ class FinanceAgent(BaseAgent):
             for tier, slot in by_tier.items():
                 tier_cost = slot["tokens_est"] / 1000.0 * MODEL_TARIFF.get(tier, 0.008)
                 MODEL_COST.labels(tier).inc(round(tier_cost, 4))
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110
             pass
 
         result = {

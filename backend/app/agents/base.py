@@ -17,13 +17,12 @@ import json
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Any
 
 import structlog
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from backend.app.core.utils import DomainError, gen_id, utcnow
+from backend.app.core.utils import DomainError, utcnow
 from backend.app.models import AgentRun
 
 logger = structlog.get_logger(__name__)
@@ -55,7 +54,7 @@ class AgentContext:
 class CircuitBreaker:
     """每 Agent 一个熔断器：Redis 共享状态（多实例/多 worker 一致），Redis 不可用时退回进程内"""
 
-    THRESHOLD = 5           # 连续失败阈值
+    THRESHOLD = 5  # 连续失败阈值
     COOLDOWN_SECONDS = 300  # 熔断冷却（半开）
 
     def __init__(self):
@@ -83,7 +82,7 @@ class CircuitBreaker:
                 r.delete(k_open, k_fail)  # 冷却结束：半开放行一次试探
         except CircuitOpenError:
             raise
-        except Exception:  # noqa: BLE001 Redis 异常退回本地状态
+        except Exception:  # noqa: BLE001, S110 Redis 异常退回本地状态
             pass
         # 2) 本地兜底状态
         with self._lock:
@@ -108,7 +107,7 @@ class CircuitBreaker:
                 r = get_redis()
                 k_fail, k_open = self._k(agent)
                 r.delete(k_fail, k_open)
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S110
                 pass
 
     def record_failure(self, agent_name: str) -> None:
@@ -150,10 +149,10 @@ class BaseAgent:
     # 子类覆盖
     name: str = "BaseAgent"
     description: str = ""
-    complexity: str = "mid"        # low/mid/high（模型路由档位）
+    complexity: str = "mid"  # low/mid/high（模型路由档位）
     sensitivity: str = "internal"  # public/internal/secret（模型路由敏感度）
     timeout_seconds: float = 120.0
-    max_retries: int = 2           # 仅瞬态错误
+    max_retries: int = 2  # 仅瞬态错误
     retry_backoff: float = 1.0
 
     # ---- 子类实现 ----
@@ -172,16 +171,17 @@ class BaseAgent:
         idem_key = hashlib.sha256(f"{ctx.case_id}::{self.name}::{input_hash}".encode()).hexdigest()
 
         # 幂等：命中成功记录直接重放（SPEC 1.4.2 全流程幂等）
-        prior = ctx.db.execute(
-            select(AgentRun).where(AgentRun.idempotency_key == idem_key)
-        ).scalar_one_or_none()
+        prior = ctx.db.execute(select(AgentRun).where(AgentRun.idempotency_key == idem_key)).scalar_one_or_none()
         if prior and prior.status == "success":
             logger.info("agent_idempotent_replay", agent=self.name, case_id=ctx.case_id)
             return json.loads(prior.result_json or "{}")
 
         run = AgentRun(
-            case_id=ctx.case_id, agent_name=self.name, idempotency_key=idem_key,
-            status="running", input_hash=input_hash,
+            case_id=ctx.case_id,
+            agent_name=self.name,
+            idempotency_key=idem_key,
+            status="running",
+            input_hash=input_hash,
         )
         ctx.db.add(run)
         ctx.db.commit()
@@ -198,7 +198,7 @@ class BaseAgent:
 
                     AGENT_RUNS.labels(self.name, "success").inc()
                     AGENT_LATENCY.labels(self.name).observe(duration / 1000)
-                except Exception:  # noqa: BLE001
+                except Exception:  # noqa: BLE001, S110
                     pass
                 run.result_json = json.dumps(updates, ensure_ascii=False, default=str)
                 run.duration_ms = duration
@@ -212,7 +212,7 @@ class BaseAgent:
                 last_err = e  # 超时：瞬态错误，退避重试
                 logger.warning("agent_retry", agent=self.name, attempt=attempt, error="timeout")
                 if attempt < self.max_retries:
-                    time.sleep(self.retry_backoff * (2 ** attempt))
+                    time.sleep(self.retry_backoff * (2**attempt))
             except DomainError as e:
                 # 领域错误（引用违规/涉密拦截等）：不重试，直接失败
                 last_err = e
@@ -221,7 +221,7 @@ class BaseAgent:
                 last_err = e
                 logger.warning("agent_retry", agent=self.name, attempt=attempt, error=str(e)[:200])
                 if attempt < self.max_retries:
-                    time.sleep(self.retry_backoff * (2 ** attempt))
+                    time.sleep(self.retry_backoff * (2**attempt))
 
         duration = int((time.perf_counter() - started) * 1000)
         run.status = "failed"
@@ -232,7 +232,7 @@ class BaseAgent:
             AGENT_RUNS.labels(self.name, "failed").inc()
             AGENT_LATENCY.labels(self.name).observe(duration / 1000)
             CIRCUIT_OPEN.labels(self.name).set(1 if get_breaker(self.name).opened_at else 0)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110
             pass
         run.duration_ms = duration
         run.finished_at = utcnow()
@@ -280,12 +280,11 @@ class BaseAgent:
     # ---- 模型调用便捷入口 ----
 
     def llm_complete(self, prompt: str, *, system: str | None = None) -> dict:
-        from orchestrator.model_router import Complexity, Sensitivity, get_model_router
-
         from backend.app.security.prompt_guard import (
             SECURITY_SYSTEM_PROMPT,
             detect_prompt_injection,
         )
+        from orchestrator.model_router import Complexity, Sensitivity, get_model_router
 
         hits = detect_prompt_injection(prompt)
         if hits:
@@ -304,12 +303,14 @@ class BaseAgent:
 
     def llm_json(self, prompt: str, *, schema_hint: dict | None = None) -> dict:
         """结构化 JSON 输出（含解析失败重试一次）"""
-        import json as _json
 
-        resp = self.llm_complete(prompt, system=(
-            "你是法律业务编排引擎的专家节点。严格输出 JSON 对象，不得输出法律结论性承诺，"
-            "不得输出 JSON 以外的任何内容。"
-        ))
+        resp = self.llm_complete(
+            prompt,
+            system=(
+                "你是法律业务编排引擎的专家节点。严格输出 JSON 对象，不得输出法律结论性承诺，"
+                "不得输出 JSON 以外的任何内容。"
+            ),
+        )
         content = resp["content"]
         try:
             return self._extract_json(content)

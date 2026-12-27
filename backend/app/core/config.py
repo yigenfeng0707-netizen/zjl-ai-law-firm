@@ -92,9 +92,9 @@ class Settings(BaseSettings):
     # ---- 支付宝（阶段四：留空自动 mock 模式；沙箱/生产填商户密钥）----
     alipay_app_id: str = ""
     alipay_app_private_key: str = ""  # 应用私钥 PEM
-    alipay_public_key: str = ""       # 支付宝公钥 PEM（验签用）
+    alipay_public_key: str = ""  # 支付宝公钥 PEM（验签用）
     alipay_sandbox: bool = True
-    alipay_mock_token: str = ""       # mock 回调令牌（留空自动派生）
+    alipay_mock_token: str = ""  # mock 回调令牌（留空自动派生）
     public_base_url: str = "http://localhost:8799"  # 对外可达基地址（notify/return 回调用，生产必须配）
 
     # ---- 电子签章 ----

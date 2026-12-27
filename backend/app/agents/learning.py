@@ -39,7 +39,6 @@ class LearningAgent(BaseAgent):
 
         # 组装样本并彻底脱敏
         intake = state.get("intake_result") or {}
-        fact = state.get("fact_result") or {}
         risk = state.get("risk_result") or {}
         raw_sample = (
             f"案由：{intake.get('case_type', '')}\n"

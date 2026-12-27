@@ -25,7 +25,6 @@ from backend.app.crypto.service import desensitize
 from backend.app.security.jwt_service import decode_token, principal_from_payload
 from backend.app.security.principal import Principal
 from backend.app.security.request_guard import check_rate_limit, check_replay
-from backend.app.security.redis_client import get_redis
 
 logger = structlog.get_logger()
 
@@ -66,7 +65,6 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
         request.state.principal = principal
 
         client_ip = _client_ip(request)
-        ua = request.headers.get("User-Agent", "")[:255]
 
         # ---- 安全前置：限流（未登录按 IP 计）----
         rl_key = f"{principal.user_id}" if principal else f"ip:{client_ip}"
@@ -91,7 +89,10 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
             duration_ms = (time.perf_counter() - start) * 1000
             logger.exception("request_error", trace_id=trace_id, path=path, duration_ms=duration_ms)
             _audit(
-                request, principal, "REQUEST_ERROR", result="error",
+                request,
+                principal,
+                "REQUEST_ERROR",
+                result="error",
                 detail={"path": path, "error": str(exc)[:500]},
             )
             raise
@@ -111,18 +112,26 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
             path_tpl = getattr(route, "path", path)  # 归一化路径参数，防基数爆炸
             HTTP_REQUESTS.labels(method, path_tpl, str(response.status_code)).inc()
             HTTP_LATENCY.labels(method, path_tpl).observe(duration_ms / 1000)
-        except Exception:  # noqa: BLE001 指标失败不影响业务
+        except Exception:  # noqa: BLE001, S110 指标失败不影响业务
             pass
 
         # 普通成功请求的审计（避免噪声：仅非公开路径）
         if not is_public:
             _audit(
-                request, principal, f"{method} {path}",
+                request,
+                principal,
+                f"{method} {path}",
                 result="success" if response.status_code < 400 else "denied",
                 detail={"status": response.status_code, "ms": round(duration_ms, 1)},
             )
-        logger.info("request_done", trace_id=trace_id, method=method, path=path,
-                    status=response.status_code, duration_ms=round(duration_ms, 1))
+        logger.info(
+            "request_done",
+            trace_id=trace_id,
+            method=method,
+            path=path,
+            status=response.status_code,
+            duration_ms=round(duration_ms, 1),
+        )
         return response
 
 

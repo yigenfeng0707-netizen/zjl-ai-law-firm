@@ -19,9 +19,7 @@ from backend.app.core.utils import DomainError
 from backend.app.models import LawArticle
 
 # 法条引用正则：《法律名》第X条（支持中文数字条号与多款引用）
-CITATION_PATTERN = re.compile(
-    r"《(?P<law>[^》]{2,80}?)》第(?P<no>[零一二三四五六七八九十百千]+)条"
-)
+CITATION_PATTERN = re.compile(r"《(?P<law>[^》]{2,80}?)》第(?P<no>[零一二三四五六七八九十百千]+)条")
 
 CHINESE_DIGITS = {"零": 0, "一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
 

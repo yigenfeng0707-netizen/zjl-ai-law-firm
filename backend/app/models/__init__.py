@@ -19,9 +19,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
-    Column,
     DateTime,
-    Enum as SAEnum,
     ForeignKey,
     Index,
     Integer,
@@ -30,9 +28,11 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
-from sqlalchemy.dialects.postgresql import UUID as PGUUID
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy import (
+    Enum as SAEnum,
+)
 from sqlalchemy import types as sa_types
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.app.core.utils import gen_id, utcnow
 from backend.app.db.session import Base
@@ -76,41 +76,42 @@ class VectorOrText(sa_types.TypeDecorator):
 
 # ================= 枚举（SPEC 固定值，禁止自定义） =================
 
+
 class RoleEnum(str, enum.Enum):
     """SPEC 1.4.1/阶段一：RBAC 9 大角色"""
 
-    SUPER_ADMIN = "super_admin"          # 平台超级管理员（技术主体）
-    ADMIN = "admin"                      # 律所管理员
+    SUPER_ADMIN = "super_admin"  # 平台超级管理员（技术主体）
+    ADMIN = "admin"  # 律所管理员
     MANAGING_PARTNER = "managing_partner"  # 主任/管理合伙人
-    LAWYER = "lawyer"                    # 执业律师（核心，终审签字人）
-    PARALEGAL = "paralegal"              # 律师助理
-    FINANCE = "finance"                  # 财务
-    QA = "qa"                            # 质量门禁/QA
-    COMPLIANCE = "compliance"            # 合规官
-    CLIENT = "client"                    # 客户
+    LAWYER = "lawyer"  # 执业律师（核心，终审签字人）
+    PARALEGAL = "paralegal"  # 律师助理
+    FINANCE = "finance"  # 财务
+    QA = "qa"  # 质量门禁/QA
+    COMPLIANCE = "compliance"  # 合规官
+    CLIENT = "client"  # 客户
 
 
 class DataLevel(str, enum.Enum):
     """SPEC 1.5：三级数据分级"""
 
-    PUBLIC = "public"      # 公开数据
+    PUBLIC = "public"  # 公开数据
     INTERNAL = "internal"  # 内部数据
-    SECRET = "secret"      # 涉密敏感数据（加密存储、禁公域外流）
+    SECRET = "secret"  # noqa: S105 数据分级枚举值（非口令），涉密敏感数据
 
 
 class CaseStatus(str, enum.Enum):
     """案件状态机（对齐 16 Agent 流转）"""
 
-    INTAKE = "intake"          # IntakeAgent 需求采集
-    CONFLICT = "conflict"      # ConflictAgent 利益冲突检索
-    TRIAGE = "triage"          # TriageAgent 分级分诊
-    ANALYZING = "analyzing"    # Fact/Ontology/Research/Risk 分析中
-    DRAFTING = "drafting"      # DraftAgent 文书草稿
-    REVIEW = "review"          # RedTeam + QAGate 质量门禁
+    INTAKE = "intake"  # IntakeAgent 需求采集
+    CONFLICT = "conflict"  # ConflictAgent 利益冲突检索
+    TRIAGE = "triage"  # TriageAgent 分级分诊
+    ANALYZING = "analyzing"  # Fact/Ontology/Research/Risk 分析中
+    DRAFTING = "drafting"  # DraftAgent 文书草稿
+    REVIEW = "review"  # RedTeam + QAGate 质量门禁
     LAWYER_REVIEW = "lawyer_review"  # 律师工作台人工终审
-    DELIVERED = "delivered"    # DeliveryAgent 已交付
-    ARCHIVED = "archived"      # 归档
-    BLOCKED = "blocked"        # 熔断降级人工（SPEC 1.4.2 失败安全）
+    DELIVERED = "delivered"  # DeliveryAgent 已交付
+    ARCHIVED = "archived"  # 归档
+    BLOCKED = "blocked"  # 熔断降级人工（SPEC 1.4.2 失败安全）
 
 
 class CaseRiskLevel(str, enum.Enum):
@@ -124,6 +125,7 @@ class CaseRiskLevel(str, enum.Enum):
 
 # ================= 基类混入 =================
 
+
 class TimestampMixin:
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
@@ -132,6 +134,7 @@ class TimestampMixin:
 
 
 # ================= RBAC 体系 =================
+
 
 class User(TimestampMixin, Base):
     __tablename__ = "users"
@@ -153,9 +156,7 @@ class User(TimestampMixin, Base):
     roles: Mapped[list[Role]] = relationship("Role", secondary="user_roles", back_populates="users")
     case_memberships: Mapped[list[CaseMember]] = relationship("CaseMember", back_populates="user")
 
-    __table_args__ = (
-        CheckConstraint("length(username) >= 3", name="ck_users_username_len"),
-    )
+    __table_args__ = (CheckConstraint("length(username) >= 3", name="ck_users_username_len"),)
 
 
 class Role(Base):
@@ -163,7 +164,7 @@ class Role(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     code: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)  # RoleEnum 值
-    name: Mapped[str] = mapped_column(String(64), nullable=False)               # 中文显示名
+    name: Mapped[str] = mapped_column(String(64), nullable=False)  # 中文显示名
     description: Mapped[str | None] = mapped_column(String(255), nullable=True)
     is_builtin: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)  # 内置角色禁止删除
 
@@ -183,9 +184,7 @@ class Permission(Base):
     name: Mapped[str] = mapped_column(String(64), nullable=False)
     description: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
-    roles: Mapped[list[Role]] = relationship(
-        "Role", secondary="role_permissions", back_populates="permissions"
-    )
+    roles: Mapped[list[Role]] = relationship("Role", secondary="role_permissions", back_populates="permissions")
 
 
 class UserRole(Base):
@@ -205,10 +204,13 @@ class RolePermission(Base):
     __tablename__ = "role_permissions"
 
     role_id: Mapped[int] = mapped_column(Integer, ForeignKey("roles.id", ondelete="CASCADE"), primary_key=True)
-    permission_id: Mapped[int] = mapped_column(Integer, ForeignKey("permissions.id", ondelete="CASCADE"), primary_key=True)
+    permission_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("permissions.id", ondelete="CASCADE"), primary_key=True
+    )
 
 
 # ================= 业务实体 =================
+
 
 class Client(TimestampMixin, Base):
     """客户（SPEC 1.1：客户承担提交材料真实性责任）"""
@@ -216,10 +218,10 @@ class Client(TimestampMixin, Base):
     __tablename__ = "clients"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: gen_id("cli_"))
-    name_encrypted: Mapped[str] = mapped_column(Text, nullable=False)          # 客户名称（涉密加密）
+    name_encrypted: Mapped[str] = mapped_column(Text, nullable=False)  # 客户名称（涉密加密）
     id_card_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)  # 身份证（涉密加密）
     contact_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)  # 联系方式（涉密加密）
-    org_name: Mapped[str | None] = mapped_column(String(255), nullable=True)    # 企业名称（内部级）
+    org_name: Mapped[str | None] = mapped_column(String(255), nullable=True)  # 企业名称（内部级）
     is_enterprise: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     level: Mapped[DataLevel] = mapped_column(pg_enum(DataLevel), default=DataLevel.SECRET, nullable=False)
 
@@ -235,7 +237,9 @@ class Case(TimestampMixin, Base):
     case_no: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)  # 案件编号
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     client_id: Mapped[str] = mapped_column(String(64), ForeignKey("clients.id", ondelete="RESTRICT"), nullable=False)
-    status: Mapped[CaseStatus] = mapped_column(pg_enum(CaseStatus), default=CaseStatus.INTAKE, nullable=False, index=True)
+    status: Mapped[CaseStatus] = mapped_column(
+        pg_enum(CaseStatus), default=CaseStatus.INTAKE, nullable=False, index=True
+    )
     risk_level: Mapped[CaseRiskLevel] = mapped_column(
         pg_enum(CaseRiskLevel), default=CaseRiskLevel.MEDIUM, nullable=False
     )
@@ -251,9 +255,7 @@ class Case(TimestampMixin, Base):
         "CaseDocument", back_populates="case", cascade="all, delete-orphan"
     )
 
-    __table_args__ = (
-        Index("ix_cases_status_risk", "status", "risk_level"),
-    )
+    __table_args__ = (Index("ix_cases_status_risk", "status", "risk_level"),)
 
 
 class CaseMember(TimestampMixin, Base):
@@ -271,9 +273,7 @@ class CaseMember(TimestampMixin, Base):
     case: Mapped[Case] = relationship("Case", back_populates="members")
     user: Mapped[User] = relationship("User", back_populates="case_memberships")
 
-    __table_args__ = (
-        UniqueConstraint("case_id", "user_id", name="uq_case_member"),
-    )
+    __table_args__ = (UniqueConstraint("case_id", "user_id", name="uq_case_member"),)
 
 
 class CaseDocument(TimestampMixin, Base):
@@ -282,7 +282,9 @@ class CaseDocument(TimestampMixin, Base):
     __tablename__ = "case_documents"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: gen_id("doc_"))
-    case_id: Mapped[str] = mapped_column(String(64), ForeignKey("cases.id", ondelete="CASCADE"), nullable=False, index=True)
+    case_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("cases.id", ondelete="CASCADE"), nullable=False, index=True
+    )
     filename: Mapped[str] = mapped_column(String(255), nullable=False)
     object_key: Mapped[str] = mapped_column(String(512), nullable=False)  # MinIO 对象键（不入库内容）
     content_type: Mapped[str] = mapped_column(String(128), nullable=False)
@@ -300,6 +302,7 @@ class CaseDocument(TimestampMixin, Base):
 
 # ================= 法律本体 & 知识库（SPEC 1.3.3 / 1.3.4，阶段二） =================
 
+
 class OntologyEntity(Base):
     """标准化法律本体实体（AI 禁止自定义术语，一切推理映射到此库）"""
 
@@ -310,7 +313,7 @@ class OntologyEntity(Base):
     name: Mapped[str] = mapped_column(String(128), nullable=False)
     category: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     definition: Mapped[str] = mapped_column(Text, nullable=False)
-    aliases: Mapped[str | None] = mapped_column(Text, nullable=True)   # JSON 数组
+    aliases: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON 数组
     version: Mapped[str] = mapped_column(String(16), nullable=False, default="1.0")
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -431,6 +434,7 @@ class AgentRun(Base):
 
 # ================= 审计层（SPEC 1.4.2 全链路审计，不可篡改） =================
 
+
 class AuditLog(Base):
     """
     哈希链式审计日志：
@@ -444,11 +448,11 @@ class AuditLog(Base):
     id: Mapped[int] = mapped_column(
         BigInteger().with_variant(Integer(), "sqlite"), primary_key=True, autoincrement=True
     )
-    trace_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)      # 链路追踪 ID
+    trace_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)  # 链路追踪 ID
     actor_id: Mapped[str | None] = mapped_column(String(64), index=True, nullable=True)  # 操作人
     actor_role: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    action: Mapped[str] = mapped_column(String(64), nullable=False, index=True)         # e.g. LOGIN/CASE_READ
-    resource_type: Mapped[str | None] = mapped_column(String(32), nullable=True)        # case/document/user
+    action: Mapped[str] = mapped_column(String(64), nullable=False, index=True)  # e.g. LOGIN/CASE_READ
+    resource_type: Mapped[str | None] = mapped_column(String(32), nullable=True)  # case/document/user
     resource_id: Mapped[str | None] = mapped_column(String(64), index=True, nullable=True)
     ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
     user_agent: Mapped[str | None] = mapped_column(String(255), nullable=True)
@@ -461,14 +465,15 @@ class AuditLog(Base):
     # 哈希链
     prev_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     record_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
-
-    __table_args__ = (
-        Index("ix_audit_actor_action_time", "actor_id", "action", "created_at"),
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False, index=True
     )
+
+    __table_args__ = (Index("ix_audit_actor_action_time", "actor_id", "action", "created_at"),)
 
 
 # ================= 阶段四：电子签章验签留痕 =================
+
 
 class SealRecord(Base):
     """签章验证记录（INSERT ONLY，验签留痕：谁/何时/哪个文件/哪枚章）"""
@@ -486,6 +491,7 @@ class SealRecord(Base):
 
 
 # ================= 阶段四：Alipay 支付订单 =================
+
 
 class PaymentOrder(TimestampMixin, Base):
     """支付宝订单（沙箱/模拟模式，正式上线需商户签约换钥）"""
@@ -506,21 +512,18 @@ class PaymentOrder(TimestampMixin, Base):
 
 # ================= 阶段四：CRM =================
 
+
 class ClientProfile(TimestampMixin, Base):
     """客户档案扩展（来源/关注领域/等级/负责人）"""
 
     __tablename__ = "client_profiles"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: gen_id("prof_"))
-    client_id: Mapped[str] = mapped_column(
-        String(64), ForeignKey("clients.id"), unique=True, nullable=False
-    )
+    client_id: Mapped[str] = mapped_column(String(64), ForeignKey("clients.id"), unique=True, nullable=False)
     source_channel: Mapped[str] = mapped_column(String(16), default="other", nullable=False)
     focus_areas: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON 数组
     tier: Mapped[str] = mapped_column(String(8), default="C", nullable=False)
-    owner_user_id: Mapped[str | None] = mapped_column(
-        String(64), ForeignKey("users.id"), nullable=True, index=True
-    )
+    owner_user_id: Mapped[str | None] = mapped_column(String(64), ForeignKey("users.id"), nullable=True, index=True)
     last_contact_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (Index("ix_crm_profile_owner", "owner_user_id", "tier"),)
@@ -548,9 +551,7 @@ class ClientTimeline(Base):
     __tablename__ = "client_timeline"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: gen_id("tl_"))
-    client_id: Mapped[str] = mapped_column(
-        String(64), ForeignKey("clients.id"), nullable=False, index=True
-    )
+    client_id: Mapped[str] = mapped_column(String(64), ForeignKey("clients.id"), nullable=False, index=True)
     event_type: Mapped[str] = mapped_column(String(32), nullable=False)
     content_encrypted: Mapped[str] = mapped_column(Text, nullable=False)
     actor_id: Mapped[str | None] = mapped_column(String(64), ForeignKey("users.id"), nullable=True)

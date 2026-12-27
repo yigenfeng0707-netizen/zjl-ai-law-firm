@@ -40,8 +40,9 @@ class PipelineTask(celery_app.Task):
     soft_time_limit=1500,
     time_limit=1800,
 )
-def run_case_pipeline(self, case_id: str, trace_id: str = "", client_input: dict | None = None,
-                      doc_type: str = "indictment") -> dict:
+def run_case_pipeline(
+    self, case_id: str, trace_id: str = "", client_input: dict | None = None, doc_type: str = "indictment"
+) -> dict:
     """案件编排任务：16 Agent 生产主图（幂等 + 重试 + 死信）
 
     流程终点：
@@ -71,7 +72,7 @@ def run_case_pipeline(self, case_id: str, trace_id: str = "", client_input: dict
         }
     except Exception as exc:
         logger.error("pipeline_failed", case_id=case_id, error=str(exc)[:300])
-        raise self.retry(exc=exc)
+        raise self.retry(exc=exc) from exc
 
 
 @celery_app.task(
@@ -101,7 +102,7 @@ def resume_case_pipeline(self, case_id: str, decision: dict) -> dict:
         }
     except Exception as exc:
         logger.error("pipeline_resume_failed", case_id=case_id, error=str(exc)[:300])
-        raise self.retry(exc=exc)
+        raise self.retry(exc=exc) from exc
 
 
 def _summarize(result: dict) -> str:

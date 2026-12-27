@@ -11,8 +11,12 @@ class RegisterRequest(BaseModel):
     username: str | None = Field(None, min_length=3, max_length=64, description="不传则默认用邮箱作为用户名")
     password: str = Field(min_length=8, max_length=128)
     email: EmailStr
-    role_codes: list[str] = Field(default_factory=list, description="角色编码列表（自注册仅允许 client/paralegal/lawyer）")
-    license_no: str | None = Field(None, min_length=6, max_length=30, description="律师执业证号；传了才允许自注册律师角色")
+    role_codes: list[str] = Field(
+        default_factory=list, description="角色编码列表（自注册仅允许 client/paralegal/lawyer）"
+    )
+    license_no: str | None = Field(
+        None, min_length=6, max_length=30, description="律师执业证号；传了才允许自注册律师角色"
+    )
 
 
 class LoginRequest(BaseModel):
@@ -23,7 +27,7 @@ class LoginRequest(BaseModel):
 class TokenResponse(BaseModel):
     access_token: str
     refresh_token: str
-    token_type: str = "Bearer"
+    token_type: str = "Bearer"  # noqa: S105 OAuth2 固定字段值
     csrf_token: str = Field("", description="敏感操作回传 X-CSRF-Token")
 
 
@@ -36,6 +40,7 @@ class LogoutRequest(BaseModel):
 
 
 # ================= 客户/案件 =================
+
 
 class ClientCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=255, description="客户名称")

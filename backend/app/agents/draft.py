@@ -34,7 +34,15 @@ class DraftAgent(BaseAgent):
     timeout_seconds = 240
 
     def input_keys(self) -> list[str]:
-        return ["case_id", "intake_result", "fact_result", "research_result", "risk_result", "doc_type", "redteam_rounds"]
+        return [
+            "case_id",
+            "intake_result",
+            "fact_result",
+            "research_result",
+            "risk_result",
+            "doc_type",
+            "redteam_rounds",
+        ]
 
     def run(self, state: dict, ctx: AgentContext) -> dict:
         doc_type = state.get("doc_type", "indictment")
@@ -42,9 +50,7 @@ class DraftAgent(BaseAgent):
         if not template_code:
             raise ValueError(f"不支持的文书类型: {doc_type}")
 
-        template = ctx.db.execute(
-            select(DocTemplate).where(DocTemplate.code == template_code)
-        ).scalar_one_or_none()
+        template = ctx.db.execute(select(DocTemplate).where(DocTemplate.code == template_code)).scalar_one_or_none()
         if not template:
             raise ValueError(f"模板缺失: {template_code}")
 

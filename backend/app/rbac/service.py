@@ -16,10 +16,10 @@ from sqlalchemy.orm import Session
 
 from backend.app.core.utils import PermissionDeniedError
 from backend.app.models import Case, CaseMember, Role, RolePermission, User, UserRole
-from backend.app.rbac.permissions import LAWYER_ROLES, PERMISSION_CODES, ROLE_PERMISSIONS, ROLE_NAMES, RoleEnum
+from backend.app.rbac.permissions import LAWYER_ROLES, PERMISSION_CODES, ROLE_NAMES, ROLE_PERMISSIONS, RoleEnum
 
 if TYPE_CHECKING:
-    from backend.app.security.principal import Principal
+    pass
 
 
 def user_permission_codes(db: Session, user: User) -> set[str]:
@@ -28,9 +28,9 @@ def user_permission_codes(db: Session, user: User) -> set[str]:
     if cached is not None:
         return cached
     rows = db.execute(
-        select(RolePermission.permission_id).join(UserRole, UserRole.role_id == RolePermission.role_id).where(
-            UserRole.user_id == user.id
-        )
+        select(RolePermission.permission_id)
+        .join(UserRole, UserRole.role_id == RolePermission.role_id)
+        .where(UserRole.user_id == user.id)
     ).all()
     from backend.app.models import Permission
 
@@ -58,6 +58,7 @@ def require_permission(db: Session, user: User, code: str) -> None:
 
 
 # ================= 行级数据权限 =================
+
 
 def can_access_case(db: Session, user: User, case_id: str, *, write: bool = False) -> bool:
     """案件级行级权限： SUPER_ADMIN/ADMIN 全量；其余走 case_members 表
@@ -98,7 +99,9 @@ def visible_case_ids(db: Session, user: User) -> list[str] | None:
     role_codes = _user_role_codes(db, user)
     if RoleEnum.SUPER_ADMIN in role_codes or RoleEnum.ADMIN in role_codes:
         return None
-    rows = db.execute(select(CaseMember.case_id).where(CaseMember.user_id == user.id, CaseMember.can_read.is_(True))).all()
+    rows = db.execute(
+        select(CaseMember.case_id).where(CaseMember.user_id == user.id, CaseMember.can_read.is_(True))
+    ).all()
     return [r[0] for r in rows]
 
 
@@ -106,7 +109,9 @@ def _user_role_codes(db: Session, user: User) -> set[RoleEnum]:
     cached = getattr(user, "_role_cache", None)
     if cached is not None:
         return cached
-    rows = db.execute(select(Role.code).join(UserRole, UserRole.role_id == Role.id).where(UserRole.user_id == user.id)).all()
+    rows = db.execute(
+        select(Role.code).join(UserRole, UserRole.role_id == Role.id).where(UserRole.user_id == user.id)
+    ).all()
     codes = {RoleEnum(r[0]) for r in rows}
     user._role_cache = codes  # type: ignore[attr-defined]
     return codes
@@ -126,6 +131,7 @@ def filter_cases_for_user(db: Session, user: User, query):
 
 # ================= 初始化内置角色 =================
 
+
 def seed_rbac(db: Session) -> None:
     """写入内置 9 角色与权限矩阵（幂等，迁移后/首次启动调用）"""
     from backend.app.models import Permission
@@ -140,7 +146,7 @@ def seed_rbac(db: Session) -> None:
         perm_map[code] = obj
     # 角色
     role_map: dict[str, Role] = {}
-    for role_enum, perms in ROLE_PERMISSIONS.items():
+    for role_enum, _perms in ROLE_PERMISSIONS.items():
         obj = db.execute(select(Role).where(Role.code == role_enum.value)).scalar_one_or_none()
         if obj is None:
             obj = Role(
@@ -156,7 +162,8 @@ def seed_rbac(db: Session) -> None:
     for role_enum, perms in ROLE_PERMISSIONS.items():
         role = role_map[role_enum.value]
         existing = {
-            rp.permission_id for rp in db.execute(select(RolePermission).where(RolePermission.role_id == role.id)).scalars().all()
+            rp.permission_id
+            for rp in db.execute(select(RolePermission).where(RolePermission.role_id == role.id)).scalars().all()
         }
         for code in perms:
             pid = perm_map[code].id

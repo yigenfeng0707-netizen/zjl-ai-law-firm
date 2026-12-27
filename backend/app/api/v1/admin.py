@@ -40,12 +40,7 @@ def list_lawyers(request: Request, status: str = "pending", db: Session = Depend
     if status not in ("pending", "approved", "rejected", "all"):
         raise DomainError("非法状态筛选", code="INVALID_STATUS")
 
-    stmt = (
-        select(User)
-        .join(User.roles)
-        .where(User.review_status.isnot(None))
-        .order_by(User.created_at.desc())
-    )
+    stmt = select(User).join(User.roles).where(User.review_status.isnot(None)).order_by(User.created_at.desc())
     if status != "all":
         stmt = stmt.where(User.review_status == status)
     users = db.execute(stmt).scalars().all()
@@ -66,8 +61,7 @@ def list_lawyers(request: Request, status: str = "pending", db: Session = Depend
 
 
 @router.post("/lawyers/{user_id}/review", summary="律师复核（通过/驳回）")
-def review_lawyer(user_id: str, body: ReviewAction, request: Request,
-                  db: Session = Depends(get_db)):
+def review_lawyer(user_id: str, body: ReviewAction, request: Request, db: Session = Depends(get_db)):
     reviewer = _require_reviewer(request, db)
     if body.action not in ("approve", "reject"):
         raise DomainError("非法复核动作", code="INVALID_ACTION")
@@ -83,12 +77,14 @@ def review_lawyer(user_id: str, body: ReviewAction, request: Request,
     target.review_status = "approved" if body.action == "approve" else "rejected"
     db.commit()
     write_audit(
-        db, trace_id=request.state.trace_id, actor_id=reviewer.id,
-        actor_role="managing_partner", action="LAWYER_REVIEW",
-        resource_type="user", resource_id=target.id,
+        db,
+        trace_id=request.state.trace_id,
+        actor_id=reviewer.id,
+        actor_role="managing_partner",
+        action="LAWYER_REVIEW",
+        resource_type="user",
+        resource_id=target.id,
         ip=request.client.host if request.client else None,
-        detail={"target": target.username, "action": body.action,
-                "reason": body.reason.strip()},
+        detail={"target": target.username, "action": body.action, "reason": body.reason.strip()},
     )
-    return {"message": "复核完成", "username": target.username,
-            "review_status": target.review_status}
+    return {"message": "复核完成", "username": target.username, "review_status": target.review_status}

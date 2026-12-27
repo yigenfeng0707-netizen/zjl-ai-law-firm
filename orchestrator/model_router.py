@@ -17,7 +17,7 @@ import json
 import logging
 import time
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Protocol
 
 import httpx
 
@@ -35,7 +35,7 @@ class Complexity(str, enum.Enum):
 class Sensitivity(str, enum.Enum):
     PUBLIC = "public"
     INTERNAL = "internal"
-    SECRET = "secret"
+    SECRET = "secret"  # noqa: S105 敏感度枚举值（非口令）
 
 
 @dataclass
@@ -75,13 +75,17 @@ class OpenAICompatibleClient:
                 if not isinstance(data, dict) or not data.get("choices"):
                     # 4xx 错误体（如 {"error": ...}）没有 choices：必须显式失败，交给上层兜底
                     raise ValueError(f"LLM 网关响应缺少 choices: {str(data)[:200]}")
-                data["_meta"] = {"tier": self.config.tier, "latency_ms": round(latency_ms, 1), "model": self.config.model}
+                data["_meta"] = {
+                    "tier": self.config.tier,
+                    "latency_ms": round(latency_ms, 1),
+                    "model": self.config.model,
+                }
                 return data
             except httpx.HTTPStatusError as e:
                 last_err = e
                 if e.response.status_code not in (429, 502, 503, 504) or attempt == 2:
                     raise
-                time.sleep(2.0 * (2 ** attempt))
+                time.sleep(2.0 * (2**attempt))
         raise last_err  # pragma: no cover
 
 
@@ -119,11 +123,7 @@ class AnthropicCompatibleClient:
                 data = resp.json()
                 if not isinstance(data, dict) or "error" in data:
                     raise ValueError(f"兜底网关返回错误体: {str(data)[:200]}")
-                text = "".join(
-                    b.get("text", "")
-                    for b in data.get("content", [])
-                    if isinstance(b, dict)
-                )
+                text = "".join(b.get("text", "") for b in data.get("content", []) if isinstance(b, dict))
                 if not text.strip():
                     # 余额不足/内容被截断等情况可能返回 200 但无正文：视为失败，禁止空结论流入编排
                     raise ValueError(f"兜底网关返回空内容: {str(data)[:200]}")
@@ -140,7 +140,7 @@ class AnthropicCompatibleClient:
                 last_err = e
                 if e.response.status_code not in (429, 502, 503, 504) or attempt == 2:
                     raise
-                time.sleep(2.0 * (2 ** attempt))
+                time.sleep(2.0 * (2**attempt))
         raise last_err  # pragma: no cover
 
 
@@ -173,8 +173,7 @@ class ModelRouter:
         self.settings = settings or get_settings()
         # 未配置端点/密钥时自动降级 Mock（生产环境禁止）
         self._force_mock = (
-            mock if mock is not None
-            else (not self.settings.llm_api_base or not self.settings.llm_api_key)
+            mock if mock is not None else (not self.settings.llm_api_base or not self.settings.llm_api_key)
         )
 
     def _resolve(self, complexity: Complexity, sensitivity: Sensitivity) -> tuple[ModelConfig, type[LLMClient]]:
@@ -201,7 +200,12 @@ class ModelRouter:
         mapping = {
             Complexity.LOW: (s.llm_low_model, "low", s.llm_low_base or s.llm_api_base, s.llm_low_key or s.llm_api_key),
             Complexity.MID: (s.llm_mid_model, "mid", s.llm_mid_base or s.llm_api_base, s.llm_mid_key or s.llm_api_key),
-            Complexity.HIGH: (s.llm_high_model, "high", s.llm_high_base or s.llm_api_base, s.llm_high_key or s.llm_api_key),
+            Complexity.HIGH: (
+                s.llm_high_model,
+                "high",
+                s.llm_high_base or s.llm_api_base,
+                s.llm_high_key or s.llm_api_key,
+            ),
         }
         model, tier, base, key = mapping[complexity]
         cfg = ModelConfig(tier=tier, model=model, api_base=base, api_key=key)
@@ -210,11 +214,7 @@ class ModelRouter:
 
     @staticmethod
     def _fallback_client(protocol: str) -> type[LLMClient]:
-        return (
-            AnthropicCompatibleClient
-            if (protocol or "openai").lower() == "anthropic"
-            else OpenAICompatibleClient
-        )
+        return AnthropicCompatibleClient if (protocol or "openai").lower() == "anthropic" else OpenAICompatibleClient
 
     def _fallback_configs(self, sensitivity: Sensitivity) -> list[tuple[ModelConfig, type[LLMClient]]]:
         """兜底配置链：主网关失败时依次尝试（仅限公域任务；铁律⑥涉密禁止公域兜底）"""
@@ -302,7 +302,7 @@ class ModelRouter:
             key = self._budget_key()
             r.incrby(key, total)
             r.expire(key, 2 * 86400)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110
             pass
 
     def complete(
@@ -322,11 +322,7 @@ class ModelRouter:
         messages.append({"role": "user", "content": prompt})
         self._enforce_budget()
         timeout = getattr(self.settings, "llm_timeout_seconds", 60.0)
-        client = (
-            MockLLMClient(cfg)
-            if client_cls is MockLLMClient
-            else client_cls(cfg, timeout=timeout)
-        )
+        client = MockLLMClient(cfg) if client_cls is MockLLMClient else client_cls(cfg, timeout=timeout)
 
         def _extract(d: dict) -> str:
             choices = d.get("choices") if isinstance(d, dict) else None
@@ -336,9 +332,7 @@ class ModelRouter:
             if not isinstance(content, str) or not content.strip():
                 # 推理模型 token 被 reasoning_content 耗尽时会返回 200 + 空正文，必须视为失败
                 finish = choices[0].get("finish_reason")
-                raise ValueError(
-                    f"LLM 返回空正文 finish_reason={finish}: {str(d)[:200]}"
-                )
+                raise ValueError(f"LLM 返回空正文 finish_reason={finish}: {str(d)[:200]}")
             return content
 
         try:
@@ -359,11 +353,7 @@ class ModelRouter:
                         str(e)[:200],
                         fb_cfg.model,
                     )
-                    fb_client = (
-                        fb_cls(fb_cfg)
-                        if fb_cls is MockLLMClient
-                        else fb_cls(fb_cfg, timeout=timeout)
-                    )
+                    fb_client = fb_cls(fb_cfg) if fb_cls is MockLLMClient else fb_cls(fb_cfg, timeout=timeout)
                     data = fb_client.chat(messages, **kwargs)
                     content = _extract(data)
                     meta = data.get("_meta", {})
@@ -399,9 +389,7 @@ class ModelRouter:
         schema_hint: dict | None = None,
     ) -> dict:
         """带 JSON 约束的调用（Agent 结构化输出用）"""
-        sys_prompt = (
-            "你是法律业务编排引擎的专家节点。严格输出 JSON，不得输出法律结论性承诺。"
-        )
+        sys_prompt = "你是法律业务编排引擎的专家节点。严格输出 JSON，不得输出法律结论性承诺。"
         if schema_hint:
             sys_prompt += f"\n输出模式参考：{json.dumps(schema_hint, ensure_ascii=False)}"
         result = self.complete(prompt, complexity=complexity, sensitivity=sensitivity, system=sys_prompt)

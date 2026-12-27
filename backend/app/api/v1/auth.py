@@ -89,8 +89,13 @@ def register(body: RegisterRequest, request: Request, db: Session = Depends(get_
     roles = load_user_roles(db, user.id)
     access, refresh = create_token_pair(user, roles)
     write_audit(
-        db, trace_id=request.state.trace_id, actor_id=user.id, actor_role=roles[0] if roles else None,
-        action="USER_REGISTER", resource_type="user", resource_id=user.id,
+        db,
+        trace_id=request.state.trace_id,
+        actor_id=user.id,
+        actor_role=roles[0] if roles else None,
+        action="USER_REGISTER",
+        resource_type="user",
+        resource_id=user.id,
         ip=request.client.host if request.client else None,
         detail={"username": username, "roles": roles, "lawyer_self_registered": want_lawyer},
     )
@@ -114,9 +119,14 @@ def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
     if not ok:
         fails = record_login_fail(body.username)
         write_audit(
-            db, trace_id=request.state.trace_id, actor_id=str(user.id) if user else None,
-            action="LOGIN_FAIL", resource_type="user", ip=request.client.host if request.client else None,
-            result="denied", detail={"username": body.username, "fails": fails},
+            db,
+            trace_id=request.state.trace_id,
+            actor_id=str(user.id) if user else None,
+            action="LOGIN_FAIL",
+            resource_type="user",
+            ip=request.client.host if request.client else None,
+            result="denied",
+            detail={"username": body.username, "fails": fails},
         )
         raise AuthError("用户名或密码错误")
 
@@ -129,8 +139,13 @@ def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
     roles = load_user_roles(db, user.id)
     access, refresh = create_token_pair(user, roles)
     write_audit(
-        db, trace_id=request.state.trace_id, actor_id=user.id, actor_role=roles[0] if roles else None,
-        action="LOGIN_SUCCESS", resource_type="user", resource_id=user.id,
+        db,
+        trace_id=request.state.trace_id,
+        actor_id=user.id,
+        actor_role=roles[0] if roles else None,
+        action="LOGIN_SUCCESS",
+        resource_type="user",
+        resource_id=user.id,
         ip=request.client.host if request.client else None,
     )
     return TokenResponse(access_token=access, refresh_token=refresh, csrf_token=issue_csrf_token(user.id))
@@ -145,8 +160,13 @@ def refresh(body: RefreshRequest, request: Request, db: Session = Depends(get_db
     if is_refresh_rotated(jti):
         revoke_session(sid)
         write_audit(
-            db, trace_id=request.state.trace_id, actor_id=payload.get("sub"), action="REFRESH_REUSE_DETECTED",
-            resource_type="user", resource_id=payload.get("sub"), result="denied",
+            db,
+            trace_id=request.state.trace_id,
+            actor_id=payload.get("sub"),
+            action="REFRESH_REUSE_DETECTED",
+            resource_type="user",
+            resource_id=payload.get("sub"),
+            result="denied",
             detail={"sid": sid},
         )
         raise AuthError("检测到令牌复用，会话已失效，请重新登录")
@@ -174,8 +194,12 @@ def logout(body: LogoutRequest, request: Request, db: Session = Depends(get_db))
         revoke_token(payload["jti"])
         revoke_session(payload.get("sid"))
         write_audit(
-            db, trace_id=request.state.trace_id, actor_id=payload["sub"],
-            action="LOGOUT", resource_type="user", resource_id=payload["sub"],
+            db,
+            trace_id=request.state.trace_id,
+            actor_id=payload["sub"],
+            action="LOGOUT",
+            resource_type="user",
+            resource_id=payload["sub"],
         )
     except DomainError:
         # 无效令牌登出不报错（幂等）

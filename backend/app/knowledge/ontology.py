@@ -43,17 +43,13 @@ class OntologyLibrary:
     def list_by_category(self, category: str) -> list[OntologyEntity]:
         return list(
             self.db.execute(
-                select(OntologyEntity).where(
-                    OntologyEntity.category == category, OntologyEntity.enabled.is_(True)
-                )
+                select(OntologyEntity).where(OntologyEntity.category == category, OntologyEntity.enabled.is_(True))
             ).scalars()
         )
 
     def relations_of(self, subject_code: str) -> list[OntologyRelation]:
         return list(
-            self.db.execute(
-                select(OntologyRelation).where(OntologyRelation.subject_code == subject_code)
-            ).scalars()
+            self.db.execute(select(OntologyRelation).where(OntologyRelation.subject_code == subject_code)).scalars()
         )
 
     def resolve_term(self, term: str) -> OntologyEntity | None:

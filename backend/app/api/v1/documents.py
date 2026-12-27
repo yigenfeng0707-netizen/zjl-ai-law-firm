@@ -28,8 +28,13 @@ _SAFE_NAME = re.compile(r"[^0-9A-Za-z\u4e00-\u9fa5._-]+")
 def _require_access(db: Session, user: User, case_id: str, request: Request, action: str) -> Case:
     if not can_access_case(db, user, case_id):
         write_audit(
-            db, trace_id=request.state.trace_id, actor_id=user.id,
-            action=f"{action}_DENIED", resource_type="case", resource_id=case_id, result="denied",
+            db,
+            trace_id=request.state.trace_id,
+            actor_id=user.id,
+            action=f"{action}_DENIED",
+            resource_type="case",
+            resource_id=case_id,
+            result="denied",
         )
         db.commit()
         raise PermissionDeniedError("无权访问该案件")
@@ -87,8 +92,12 @@ async def upload_document(
     )
     db.add(doc)
     write_audit(
-        db, trace_id=request.state.trace_id, actor_id=user.id,
-        action="DOC_UPLOAD", resource_type="document", resource_id=doc_id,
+        db,
+        trace_id=request.state.trace_id,
+        actor_id=user.id,
+        action="DOC_UPLOAD",
+        resource_type="document",
+        resource_id=doc_id,
         detail={"case_id": case_id, "filename": filename, "size": len(data)},
     )
     db.commit()
@@ -104,9 +113,11 @@ def list_documents(
     user: User = Depends(require_perms("case:read")),
 ):
     _require_access(db, user, case_id, request, "DOC_LIST")
-    rows = db.execute(
-        select(CaseDocument).where(CaseDocument.case_id == case_id).order_by(CaseDocument.created_at.desc())
-    ).scalars().all()
+    rows = (
+        db.execute(select(CaseDocument).where(CaseDocument.case_id == case_id).order_by(CaseDocument.created_at.desc()))
+        .scalars()
+        .all()
+    )
     return {"items": [_doc_view(d) for d in rows]}
 
 
@@ -124,8 +135,12 @@ def download_document(
         raise DomainError("文档不存在", code="DOC_NOT_FOUND")
     data = minio_store.get_decrypted(doc.object_key)
     write_audit(
-        db, trace_id=request.state.trace_id, actor_id=user.id,
-        action="DOC_DOWNLOAD", resource_type="document", resource_id=doc.id,
+        db,
+        trace_id=request.state.trace_id,
+        actor_id=user.id,
+        action="DOC_DOWNLOAD",
+        resource_type="document",
+        resource_id=doc.id,
         detail={"case_id": case_id, "filename": doc.filename},
     )
     db.commit()

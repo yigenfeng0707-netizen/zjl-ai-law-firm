@@ -48,11 +48,18 @@ class FactAgent(BaseAgent):
             sents = [x.strip() for x in _re.split(r"[。；;\n]", raw_text) if len(x.strip()) >= 4][:10]
             extracted = {
                 "facts": [
-                    {"id": f"F{i+1}", "subject": "", "action": x, "time": None,
-                     "evidence_quote": x, "source": "委托描述"}
+                    {
+                        "id": f"F{i + 1}",
+                        "subject": "",
+                        "action": x,
+                        "time": None,
+                        "evidence_quote": x,
+                        "source": "委托描述",
+                    }
                     for i, x in enumerate(sents)
                 ],
-                "timeline": [], "contradictions": [],
+                "timeline": [],
+                "contradictions": [],
             }
 
         facts = extracted.get("facts") or []

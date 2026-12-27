@@ -14,7 +14,18 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
 from backend.app.api.v1 import (
-    admin, audit, auth, cases, crm, documents, esign, health, ocr, payment, privacy, workbench,
+    admin,
+    audit,
+    auth,
+    cases,
+    crm,
+    documents,
+    esign,
+    health,
+    ocr,
+    payment,
+    privacy,
+    workbench,
 )
 from backend.app.core.config import get_settings
 from backend.app.middleware import RequestContextMiddleware
@@ -90,7 +101,8 @@ def create_app() -> FastAPI:
     app.include_router(privacy.router, prefix=api_prefix)
 
     # ---- 全局异常映射（领域错误 → 正确 HTTP 状态）----
-    from fastapi import HTTPException, Request as _Req
+    from fastapi import HTTPException
+    from fastapi import Request as _Req
     from fastapi.responses import JSONResponse as _JSON
 
     from backend.app.core.utils import AuthError, DomainError, PermissionDeniedError

@@ -1,5 +1,5 @@
-# -*- coding: utf-8 -*-
 """CRM 服务层（专家团设计：工单状态机 / 时间线哈希链 / 回访自动化）"""
+
 from __future__ import annotations
 
 import hashlib
@@ -13,7 +13,6 @@ from backend.app.core.utils import DomainError, gen_id, utcnow
 from backend.app.crypto.service import decrypt_field, encrypt_field
 from backend.app.models import (
     Case,
-    Client,
     ClientContact,
     ClientProfile,
     ClientTimeline,
@@ -37,17 +36,19 @@ TICKET_TERMINAL = {"closed"}
 
 # ================= 时间线（只追加 + 哈希链） =================
 
-def append_timeline(db: Session, client_id: str, event_type: str,
-                    content: str, actor_id: str | None = None) -> ClientTimeline:
+
+def append_timeline(
+    db: Session, client_id: str, event_type: str, content: str, actor_id: str | None = None
+) -> ClientTimeline:
     prev = db.execute(
-        select(ClientTimeline.record_hash).where(ClientTimeline.client_id == client_id)
-        .order_by(ClientTimeline.created_at.desc()).limit(1)
+        select(ClientTimeline.record_hash)
+        .where(ClientTimeline.client_id == client_id)
+        .order_by(ClientTimeline.created_at.desc())
+        .limit(1)
     ).scalar()
     prev_hash = prev or "GENESIS"
     # 哈希只覆盖业务字段（时间戳因时区表示存取漂移，不参与哈希）
-    record_hash = hashlib.sha256(
-        f"{client_id}|{event_type}|{content}|{actor_id}|{prev_hash}".encode()
-    ).hexdigest()
+    record_hash = hashlib.sha256(f"{client_id}|{event_type}|{content}|{actor_id}|{prev_hash}".encode()).hexdigest()
     row = ClientTimeline(
         id=gen_id("tl_"),
         client_id=client_id,
@@ -62,16 +63,19 @@ def append_timeline(db: Session, client_id: str, event_type: str,
 
 
 def verify_timeline(db: Session, client_id: str) -> dict:
-    rows = db.execute(
-        select(ClientTimeline).where(ClientTimeline.client_id == client_id)
-        .order_by(ClientTimeline.created_at.asc())
-    ).scalars().all()
+    rows = (
+        db.execute(
+            select(ClientTimeline)
+            .where(ClientTimeline.client_id == client_id)
+            .order_by(ClientTimeline.created_at.asc())
+        )
+        .scalars()
+        .all()
+    )
     prev = "GENESIS"
     for r in rows:
         content = decrypt_field(r.content_encrypted) or ""
-        expect = hashlib.sha256(
-            f"{r.client_id}|{r.event_type}|{content}|{r.actor_id}|{prev}".encode()
-        ).hexdigest()
+        expect = hashlib.sha256(f"{r.client_id}|{r.event_type}|{content}|{r.actor_id}|{prev}".encode()).hexdigest()
         if expect != r.record_hash:
             return {"intact": False, "broken_at": r.id}
         prev = r.record_hash
@@ -80,9 +84,17 @@ def verify_timeline(db: Session, client_id: str) -> dict:
 
 # ================= 工单 =================
 
-def create_ticket(db: Session, user: User, client_id: str, title: str, description: str,
-                  type_: str = "consult", priority: str = "mid",
-                  case_id: str | None = None) -> Ticket:
+
+def create_ticket(
+    db: Session,
+    user: User,
+    client_id: str,
+    title: str,
+    description: str,
+    type_: str = "consult",
+    priority: str = "mid",
+    case_id: str | None = None,
+) -> Ticket:
     if type_ not in ("consult", "complaint", "service"):
         raise DomainError("工单类型必须是 consult/complaint/service")
     if priority not in ("low", "mid", "high"):
@@ -101,27 +113,31 @@ def create_ticket(db: Session, user: User, client_id: str, title: str, descripti
     )
     db.add(ticket)
     db.flush()
-    db.add(TicketEvent(
-        id=gen_id("tev_"), ticket_id=ticket.id, to_status="open",
-        action="create", actor_id=user.id,
-    ))
+    db.add(
+        TicketEvent(
+            id=gen_id("tev_"),
+            ticket_id=ticket.id,
+            to_status="open",
+            action="create",
+            actor_id=user.id,
+        )
+    )
     append_timeline(db, client_id, "ticket_created", f"创建工单：{title}", user.id)
     return ticket
 
 
 def uuid_hex() -> str:
     import uuid
+
     return uuid.uuid4().hex[:8].upper()
 
 
-def transition_ticket(db: Session, user: User, ticket_id: str, action: str,
-                      comment: str | None = None) -> Ticket:
+def transition_ticket(db: Session, user: User, ticket_id: str, action: str, comment: str | None = None) -> Ticket:
     """action: accept / resolve / reject / close（自动记录事件+时间戳）"""
     ticket = db.get(Ticket, ticket_id)
     if not ticket:
         raise DomainError("工单不存在")
-    action_to_status = {"accept": "accepted", "resolve": "resolved",
-                        "reject": "rejected", "close": "closed"}
+    action_to_status = {"accept": "accepted", "resolve": "resolved", "reject": "rejected", "close": "closed"}
     if action not in action_to_status:
         raise DomainError(f"非法动作：{action}")
     to_status = action_to_status[action]
@@ -133,10 +149,17 @@ def transition_ticket(db: Session, user: User, ticket_id: str, action: str,
         ticket.resolved_at = utcnow()
     if to_status == "closed":
         ticket.closed_at = utcnow()
-    db.add(TicketEvent(
-        id=gen_id("tev_"), ticket_id=ticket.id, from_status=ticket.status,
-        to_status=to_status, action=action, comment=comment, actor_id=user.id,
-    ))
+    db.add(
+        TicketEvent(
+            id=gen_id("tev_"),
+            ticket_id=ticket.id,
+            from_status=ticket.status,
+            to_status=to_status,
+            action=action,
+            comment=comment,
+            actor_id=user.id,
+        )
+    )
     ticket.status = to_status
     if to_status == "closed" and ticket.case_id:
         # 工单关闭也补一条客户时间线
@@ -145,24 +168,30 @@ def transition_ticket(db: Session, user: User, ticket_id: str, action: str,
 
 
 def ticket_events(db: Session, ticket_id: str) -> list[dict]:
-    rows = db.execute(
-        select(TicketEvent).where(TicketEvent.ticket_id == ticket_id)
-        .order_by(TicketEvent.created_at.asc())
-    ).scalars().all()
+    rows = (
+        db.execute(select(TicketEvent).where(TicketEvent.ticket_id == ticket_id).order_by(TicketEvent.created_at.asc()))
+        .scalars()
+        .all()
+    )
     return [
-        {"id": r.id, "from_status": r.from_status, "to_status": r.to_status,
-         "action": r.action, "comment": r.comment, "actor_id": r.actor_id,
-         "created_at": r.created_at.isoformat() if r.created_at else None}
+        {
+            "id": r.id,
+            "from_status": r.from_status,
+            "to_status": r.to_status,
+            "action": r.action,
+            "comment": r.comment,
+            "actor_id": r.actor_id,
+            "created_at": r.created_at.isoformat() if r.created_at else None,
+        }
         for r in rows
     ]
 
 
 # ================= 客户档案 =================
 
+
 def upsert_profile(db: Session, client_id: str, **fields) -> ClientProfile:
-    profile = db.execute(
-        select(ClientProfile).where(ClientProfile.client_id == client_id)
-    ).scalar_one_or_none()
+    profile = db.execute(select(ClientProfile).where(ClientProfile.client_id == client_id)).scalar_one_or_none()
     if not profile:
         profile = ClientProfile(id=gen_id("prof_"), client_id=client_id)
         db.add(profile)
@@ -176,9 +205,15 @@ def upsert_profile(db: Session, client_id: str, **fields) -> ClientProfile:
     return profile
 
 
-def add_contact(db: Session, client_id: str, name: str, phone: str | None = None,
-                email: str | None = None, title: str | None = None,
-                is_primary: bool = False) -> ClientContact:
+def add_contact(
+    db: Session,
+    client_id: str,
+    name: str,
+    phone: str | None = None,
+    email: str | None = None,
+    title: str | None = None,
+    is_primary: bool = False,
+) -> ClientContact:
     contact = ClientContact(
         id=gen_id("ct_"),
         client_id=client_id,
@@ -194,14 +229,13 @@ def add_contact(db: Session, client_id: str, name: str, phone: str | None = None
 
 # ================= 回访自动化 =================
 
+
 def create_followup_for_case(db: Session, case_id: str, assigned_to: str | None = None) -> Followup:
     """结案/交付后自动创建回访任务（3 日内跟进）——幂等：一案一任务"""
     case = db.get(Case, case_id)
     if not case:
         raise DomainError("案件不存在")
-    existing = db.execute(
-        select(Followup).where(Followup.case_id == case_id)
-    ).scalar_one_or_none()
+    existing = db.execute(select(Followup).where(Followup.case_id == case_id)).scalar_one_or_none()
     if existing:
         return existing
     fup = Followup(
@@ -217,8 +251,9 @@ def create_followup_for_case(db: Session, case_id: str, assigned_to: str | None 
     return fup
 
 
-def record_followup(db: Session, user: User, followup_id: str, method: str,
-                    summary: str, satisfaction_score: int) -> Followup:
+def record_followup(
+    db: Session, user: User, followup_id: str, method: str, summary: str, satisfaction_score: int
+) -> Followup:
     if method not in ("phone", "wechat", "visit"):
         raise DomainError("回访方式必须是 phone/wechat/visit")
     if not 1 <= satisfaction_score <= 5:
@@ -228,16 +263,25 @@ def record_followup(db: Session, user: User, followup_id: str, method: str,
         raise DomainError("回访任务不存在")
     if fup.status == "done":
         raise DomainError("回访已完成，禁止重复提交")
-    db.add(FollowupRecord(
-        id=gen_id("fur_"), followup_id=fup.id, method=method,
-        summary=summary, satisfaction_score=satisfaction_score, recorded_by=user.id,
-    ))
+    db.add(
+        FollowupRecord(
+            id=gen_id("fur_"),
+            followup_id=fup.id,
+            method=method,
+            summary=summary,
+            satisfaction_score=satisfaction_score,
+            recorded_by=user.id,
+        )
+    )
     fup.status = "done"
-    profile = db.execute(
-        select(ClientProfile).where(ClientProfile.client_id == fup.client_id)
-    ).scalar_one_or_none()
+    profile = db.execute(select(ClientProfile).where(ClientProfile.client_id == fup.client_id)).scalar_one_or_none()
     if profile:
         profile.last_contact_at = utcnow()
-    append_timeline(db, fup.client_id, "followup_done",
-                    f"回访完成（{method}，满意度 {satisfaction_score}/5）：{summary[:80]}", user.id)
+    append_timeline(
+        db,
+        fup.client_id,
+        "followup_done",
+        f"回访完成（{method}，满意度 {satisfaction_score}/5）：{summary[:80]}",
+        user.id,
+    )
     return fup

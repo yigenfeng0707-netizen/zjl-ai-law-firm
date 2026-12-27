@@ -9,24 +9,35 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from backend.app.api.v1.deps import ensure_lawyer_approved, get_current_user, require_perms
+from backend.app.api.v1.deps import ensure_lawyer_approved, require_perms
 from backend.app.core.utils import DomainError, gen_id
 from backend.app.db.session import get_db
 from backend.app.models import AgentRun, Case, User
 
 router = APIRouter(tags=["工作台"])
 
-AGENTS_OF_DETAIL = ["IntakeAgent", "FactAgent", "ResearchAgent", "RiskAgent", "DraftAgent",
-                    "RedTeamAgent", "QAGateAgent", "LawyerDeskAgent"]
+AGENTS_OF_DETAIL = [
+    "IntakeAgent",
+    "FactAgent",
+    "ResearchAgent",
+    "RiskAgent",
+    "DraftAgent",
+    "RedTeamAgent",
+    "QAGateAgent",
+    "LawyerDeskAgent",
+]
 
 
 def _latest_agent_result(db: Session, case_id: str, agent_name: str) -> dict | None:
     row = db.execute(
-        select(AgentRun.result_json).where(
+        select(AgentRun.result_json)
+        .where(
             AgentRun.case_id == case_id,
             AgentRun.agent_name == agent_name,
             AgentRun.status == "success",
-        ).order_by(AgentRun.started_at.desc()).limit(1)
+        )
+        .order_by(AgentRun.started_at.desc())
+        .limit(1)
     ).scalar()
     if not row:
         return None
@@ -34,9 +45,17 @@ def _latest_agent_result(db: Session, case_id: str, agent_name: str) -> dict | N
         payload = json.loads(row)
     except (ValueError, TypeError):
         return None
-    for key in ("intake_result", "fact_result", "research_result", "risk_result",
-                "draft_result", "redteam_result", "gate_result", "lawyer_result",
-                "delivery_result"):
+    for key in (
+        "intake_result",
+        "fact_result",
+        "research_result",
+        "risk_result",
+        "draft_result",
+        "redteam_result",
+        "gate_result",
+        "lawyer_result",
+        "delivery_result",
+    ):
         if key in payload:
             return payload[key]
     return payload
@@ -45,7 +64,8 @@ def _latest_agent_result(db: Session, case_id: str, agent_name: str) -> dict | N
 @router.get("/workbench/queue", summary="待办审批队列（律师终审 interrupt 暂停中的案件）")
 def queue(user: User = Depends(require_perms("case:approve")), db: Session = Depends(get_db)):
     runs = db.execute(
-        select(AgentRun).where(AgentRun.agent_name == "LawyerDeskAgent")
+        select(AgentRun)
+        .where(AgentRun.agent_name == "LawyerDeskAgent")
         .order_by(AgentRun.case_id, AgentRun.started_at.desc())
     ).scalars()
     latest_by_case: dict[str, tuple[AgentRun, dict]] = {}
@@ -61,36 +81,38 @@ def queue(user: User = Depends(require_perms("case:approve")), db: Session = Dep
     try:
         from backend.app.metrics import QUEUE_DEPTH
 
-        QUEUE_DEPTH.set(len([1 for _, p in latest_by_case
-                             if (p.get("lawyer_result") or {}).get("awaiting_review")]))
-    except Exception:  # noqa: BLE001
+        QUEUE_DEPTH.set(len([1 for _, p in latest_by_case if (p.get("lawyer_result") or {}).get("awaiting_review")]))
+    except Exception:  # noqa: BLE001, S110
         pass
 
     queue_items = []
     for case_id, (r, payload) in latest_by_case.items():
         lawyer = payload.get("lawyer_result") or {}
         delivered = db.execute(
-            select(AgentRun.id).where(
+            select(AgentRun.id)
+            .where(
                 AgentRun.case_id == case_id,
                 AgentRun.agent_name == "DeliveryAgent",
                 AgentRun.status == "success",
-            ).limit(1)
+            )
+            .limit(1)
         ).scalar()
         if lawyer.get("awaiting_review") and not delivered:
             case = db.get(Case, case_id)
-            queue_items.append({
-                "case_id": case_id,
-                "case_no": case.case_no if case else None,
-                "title": case.title if case else None,
-                "risk_level": case.risk_level if case else None,
-                "awaiting_since": r.started_at.isoformat() if r.started_at else None,
-            })
+            queue_items.append(
+                {
+                    "case_id": case_id,
+                    "case_no": case.case_no if case else None,
+                    "title": case.title if case else None,
+                    "risk_level": case.risk_level if case else None,
+                    "awaiting_since": r.started_at.isoformat() if r.started_at else None,
+                }
+            )
     return {"items": queue_items, "total": len(queue_items)}
 
 
 @router.get("/workbench/cases/{case_id}", summary="案件详情聚合（事实/时间轴/风险/草稿/溯源/门禁报告）")
-def case_detail(case_id: str, user: User = Depends(require_perms("case:read")),
-                db: Session = Depends(get_db)):
+def case_detail(case_id: str, user: User = Depends(require_perms("case:read")), db: Session = Depends(get_db)):
     case = db.get(Case, case_id)
     if not case:
         # 兼容客户端按案件编号（ZJL-WB-xxx）查询
@@ -119,9 +141,12 @@ class ApproveRequest(BaseModel):
 
 
 @router.post("/workbench/cases/{case_id}/approve", summary="律师终审（通过/驳回，恢复编排执行）")
-def approve(case_id: str, body: ApproveRequest,
-            user: User = Depends(require_perms("case:approve")),
-            db: Session = Depends(get_db)):
+def approve(
+    case_id: str,
+    body: ApproveRequest,
+    user: User = Depends(require_perms("case:approve")),
+    db: Session = Depends(get_db),
+):
     ensure_lawyer_approved(user)  # 待复核律师不能终审
     if body.action not in ("approved", "rejected"):
         raise DomainError("非法终审动作", code="INVALID_ACTION")
@@ -143,7 +168,7 @@ def approve(case_id: str, body: ApproveRequest,
     try:
         result = compiled.invoke(Command(resume=decision), config=config)
     except Exception as e:
-        raise DomainError(f"编排恢复失败: {e}", code="RESUME_FAILED")
+        raise DomainError(f"编排恢复失败: {e}", code="RESUME_FAILED") from e
 
     delivery = result.get("delivery_result") or {}
     delivered = bool(delivery.get("delivery_id"))
@@ -152,6 +177,7 @@ def approve(case_id: str, body: ApproveRequest,
     if delivered:
         try:
             from backend.app.crm.service import create_followup_for_case
+
             fup = create_followup_for_case(db, case_id, assigned_to=user.id)
             followup_id = fup.id
         except Exception:  # noqa: BLE001 回访失败不阻断交付主流程
@@ -160,7 +186,7 @@ def approve(case_id: str, body: ApproveRequest,
         from backend.app.metrics import PIPELINE_OUTCOME
 
         PIPELINE_OUTCOME.labels("delivered" if delivered else "rejected").inc()
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001, S110
         pass
     return {
         "case_id": case_id,
@@ -179,8 +205,7 @@ class StartRequest(BaseModel):
 
 
 @router.post("/workbench/cases/start", summary="发起案件编排（异步任务，至律师终审暂停）")
-def start_case(body: StartRequest, user: User = Depends(require_perms("case:write")),
-               db: Session = Depends(get_db)):
+def start_case(body: StartRequest, user: User = Depends(require_perms("case:write")), db: Session = Depends(get_db)):
     ensure_lawyer_approved(user)  # 待复核律师不能接案
     case_id = gen_id("case_")
     trace_id = gen_id("trc_")
@@ -198,9 +223,14 @@ def start_case(body: StartRequest, user: User = Depends(require_perms("case:writ
         db.flush()
 
     case = Case(
-        id=case_id, client_id=client.id, case_no=f"ZJL-WB-{gen_id()[:8]}",
-        title=body.description[:40], status="intake", risk_level="medium",
-        force_manual=False, level="secret",
+        id=case_id,
+        client_id=client.id,
+        case_no=f"ZJL-WB-{gen_id()[:8]}",
+        title=body.description[:40],
+        status="intake",
+        risk_level="medium",
+        force_manual=False,
+        level="secret",
     )
     db.add(case)
     db.commit()
@@ -208,10 +238,12 @@ def start_case(body: StartRequest, user: User = Depends(require_perms("case:writ
     # 异步编排：Celery 任务执行 16 Agent 主图（检查点在 Postgres，跨进程可恢复）
     from worker.tasks import run_case_pipeline
 
-    run_case_pipeline.apply_async(kwargs={
-        "case_id": case_id,
-        "trace_id": trace_id,
-        "client_input": {"description": body.description},
-        "doc_type": body.doc_type,
-    })
+    run_case_pipeline.apply_async(
+        kwargs={
+            "case_id": case_id,
+            "trace_id": trace_id,
+            "client_input": {"description": body.description},
+            "doc_type": body.doc_type,
+        }
+    )
     return {"case_id": case_id, "case_no": case.case_no, "queued": True}

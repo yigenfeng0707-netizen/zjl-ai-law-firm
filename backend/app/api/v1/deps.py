@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from backend.app.core.utils import AuthError, PermissionDeniedError
 from backend.app.db.session import get_db
 from backend.app.models import User
-from backend.app.rbac.service import has_permission, require_permission
+from backend.app.rbac.service import require_permission
 from backend.app.security.principal import Principal
 
 

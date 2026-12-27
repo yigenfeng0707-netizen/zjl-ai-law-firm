@@ -21,7 +21,7 @@ from backend.app.models import Case, CaseMember, Client, User
 class ConflictAgent(BaseAgent):
     name = "ConflictAgent"
     description = "利益冲突检索 & 拦截"
-    complexity = "low"      # 纯 DB 检索（SPEC 1.3.5 低复杂度）
+    complexity = "low"  # 纯 DB 检索（SPEC 1.3.5 低复杂度）
     sensitivity = "secret"  # 涉及客户身份比对
     timeout_seconds = 60
     max_retries = 0
@@ -39,26 +39,28 @@ class ConflictAgent(BaseAgent):
             for client in ctx.db.execute(select(Client)).scalars():
                 name = decrypt_field(client.name_encrypted)
                 if name and (name in opposing or opposing in name):
-                    conflicts.append({
-                        "type": "opposing_is_client",
-                        "detail": f"对方当事人在本所客户库中命中（客户 {client.id}）",
-                    })
+                    conflicts.append(
+                        {
+                            "type": "opposing_is_client",
+                            "detail": f"对方当事人在本所客户库中命中（客户 {client.id}）",
+                        }
+                    )
 
         # 2) 同一律师在对抗双方案件中的角色冲突
         case = ctx.db.get(Case, state["case_id"])
         if case:
             member_user_ids = [
-                m.user_id for m in ctx.db.execute(
-                    select(CaseMember).where(CaseMember.case_id == case.id)
-                ).scalars()
+                m.user_id for m in ctx.db.execute(select(CaseMember).where(CaseMember.case_id == case.id)).scalars()
             ]
             for uid in member_user_ids:
                 user = ctx.db.get(User, uid)
                 if user and opposing and (user.username in opposing):
-                    conflicts.append({
-                        "type": "member_conflict",
-                        "detail": f"案件成员 {user.username} 与对方当事人名称关联",
-                    })
+                    conflicts.append(
+                        {
+                            "type": "member_conflict",
+                            "detail": f"案件成员 {user.username} 与对方当事人名称关联",
+                        }
+                    )
 
         result = {
             "conflict_hit": bool(conflicts),

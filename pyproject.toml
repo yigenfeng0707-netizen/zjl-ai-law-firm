@@ -77,7 +77,32 @@ target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "W", "F", "I", "UP", "B", "S"]
-ignore = ["S101"]  # 测试中允许 assert
+ignore = [
+    "S101",  # 测试中允许 assert
+    "E501",  # 行宽由 ruff format 统一约束，长字符串/中文语料不强制断行
+    "UP042",  # 保留 (str, Enum) 写法，避免 StrEnum 改变 str()/格式化行为
+]
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI 依赖注入惯用写法：Depends()/Query() 等作为默认参数（B008 误报）
+extend-immutable-calls = [
+    "fastapi.Depends",
+    "fastapi.Query",
+    "fastapi.Path",
+    "fastapi.Header",
+    "fastapi.Cookie",
+    "fastapi.Body",
+    "fastapi.Form",
+    "fastapi.File",
+    "fastapi.Security",
+    "backend.app.api.v1.deps.require_perms",  # 权限依赖工厂：Depends(require_perms("case:read"))
+]
+
+[tool.ruff.lint.per-file-ignores]
+# 测试中硬编码口令/弱哈希/子进程调用属于正常用例
+"tests/**" = ["S105", "S106", "S324", "S603", "S607"]
+# 历史 Windows OCR 兜底脚本用 % 占位拼接 PowerShell 模板，不做 f-string 改造
+"backend/app/ocr/windows_ocr.py" = ["UP031"]
 
 [tool.mypy]
 python_version = "3.11"

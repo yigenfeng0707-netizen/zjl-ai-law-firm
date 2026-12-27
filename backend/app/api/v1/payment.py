@@ -29,14 +29,19 @@ class OrderCreate(BaseModel):
 
 
 @router.post("/payment/orders", summary="创建支付订单")
-def create_order(body: OrderCreate,
-                 user: User = Depends(require_perms("payment:write")),
-                 db: Session = Depends(get_db)):
+def create_order(
+    body: OrderCreate, user: User = Depends(require_perms("payment:write")), db: Session = Depends(get_db)
+):
     order_no = f"ZJL-PAY-{datetime.now().strftime('%Y%m%d')}-{gen_id()[-8:].upper()}"
     order = PaymentOrder(
-        id=gen_id("pay_"), order_no=order_no, case_id=body.case_id,
-        client_id=body.client_id, subject=body.subject,
-        amount=body.amount, status="pending", created_by=user.id,
+        id=gen_id("pay_"),
+        order_no=order_no,
+        case_id=body.case_id,
+        client_id=body.client_id,
+        subject=body.subject,
+        amount=body.amount,
+        status="pending",
+        created_by=user.id,
     )
     db.add(order)
     db.flush()
@@ -46,31 +51,45 @@ def create_order(body: OrderCreate,
     pay_url = form.get("pay_url")
     if form.get("mode") != "mock" and form.get("gateway"):
         pay_url = form["gateway"] + "?" + form["query"]
-    return {"order_id": order.id, "order_no": order_no, "amount": f"{body.amount:.2f}",
-            "status": order.status, "pay": form, "pay_url": pay_url}
+    return {
+        "order_id": order.id,
+        "order_no": order_no,
+        "amount": f"{body.amount:.2f}",
+        "status": order.status,
+        "pay": form,
+        "pay_url": pay_url,
+    }
 
 
 @router.get("/payment/orders", summary="订单列表")
-def list_orders(status: str | None = None,
-                user: User = Depends(require_perms("payment:read")),
-                db: Session = Depends(get_db)):
+def list_orders(
+    status: str | None = None, user: User = Depends(require_perms("payment:read")), db: Session = Depends(get_db)
+):
     stmt = select(PaymentOrder)
     if status:
         stmt = stmt.where(PaymentOrder.status == status)
     rows = db.execute(stmt.order_by(PaymentOrder.created_at.desc()).limit(200)).scalars().all()
-    return {"items": [{
-        "id": o.id, "order_no": o.order_no, "subject": o.subject,
-        "amount": f"{o.amount:.2f}", "status": o.status, "trade_no": o.trade_no,
-        "case_id": o.case_id, "client_id": o.client_id,
-        "paid_at": o.paid_at.isoformat() if o.paid_at else None,
-        "created_at": o.created_at.isoformat() if o.created_at else None,
-    } for o in rows]}
+    return {
+        "items": [
+            {
+                "id": o.id,
+                "order_no": o.order_no,
+                "subject": o.subject,
+                "amount": f"{o.amount:.2f}",
+                "status": o.status,
+                "trade_no": o.trade_no,
+                "case_id": o.case_id,
+                "client_id": o.client_id,
+                "paid_at": o.paid_at.isoformat() if o.paid_at else None,
+                "created_at": o.created_at.isoformat() if o.created_at else None,
+            }
+            for o in rows
+        ]
+    }
 
 
 @router.post("/payment/orders/{order_no}/mock-pay", summary="模拟支付成功（仅 mock 模式；触发异步通知流程）")
-def mock_pay(order_no: str,
-             user: User = Depends(require_perms("payment:write")),
-             db: Session = Depends(get_db)):
+def mock_pay(order_no: str, user: User = Depends(require_perms("payment:write")), db: Session = Depends(get_db)):
     if alipay.alipay_mode() != "mock":
         raise DomainError("仅 mock 模式可用模拟支付")
     order = db.execute(select(PaymentOrder).where(PaymentOrder.order_no == order_no)).scalar_one_or_none()

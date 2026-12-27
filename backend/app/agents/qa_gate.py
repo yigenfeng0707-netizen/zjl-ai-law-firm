@@ -40,9 +40,17 @@ class QAGateAgent(BaseAgent):
 
     def input_keys(self) -> list[str]:
         return [
-            "case_id", "intake_result", "fact_result", "research_result", "risk_result",
-            "draft_result", "redteam_result", "ontology_result", "triage_result",
-            "force_manual", "redteam_rounds",
+            "case_id",
+            "intake_result",
+            "fact_result",
+            "research_result",
+            "risk_result",
+            "draft_result",
+            "redteam_result",
+            "ontology_result",
+            "triage_result",
+            "force_manual",
+            "redteam_rounds",
         ]
 
     def run(self, state: dict, ctx: AgentContext) -> dict:
@@ -63,13 +71,14 @@ class QAGateAgent(BaseAgent):
         # G1 法条引用核验（铁律②）：存在性 + 时效性 + 法域适用性
         lib = LawLibrary(ctx.db)
         violations = []
-        case_category = (triage.get("category") or state.get("intake_result", {}).get("case_type"))
+        case_category = triage.get("category") or state.get("intake_result", {}).get("case_type")
         for text in (report, draft_content):
             if text:
                 _, v = lib.verify_text_citations(text)
                 violations.extend(v)
         # 法域适用性：专法用错案件类别（如劳动合同法安到买卖纠纷）同样判违规
         from backend.app.knowledge.law_library import CITATION_PATTERN, domain_mismatch
+
         for text in (report, draft_content):
             if not text:
                 continue
@@ -82,32 +91,44 @@ class QAGateAgent(BaseAgent):
                 reason = domain_mismatch(law, case_category)
                 if reason:
                     from backend.app.knowledge.law_library import CitationCheck
-                    violations.append(CitationCheck(law, f"第{m.group('no')}条", True, "effective", None, None, False, reason))
-        gate("G1", "法条引用准确率100%", not violations,
-             "; ".join(f"{c.law_name}{c.article_no}:{c.reason}" for c in violations))
+
+                    violations.append(
+                        CitationCheck(law, f"第{m.group('no')}条", True, "effective", None, None, False, reason)
+                    )
+        gate(
+            "G1",
+            "法条引用准确率100%",
+            not violations,
+            "; ".join(f"{c.law_name}{c.article_no}:{c.reason}" for c in violations),
+        )
 
         # G2 溯源覆盖（铁律③）：检索报告中每个论点编号必须有对应 citation
         citations = research.get("citations") or []
         if report and not research.get("empty"):
-            cited_ids = {c.get("chunk_id") for c in citations}
             refs = set(re.findall(r"\[(\d+)\]", report))
-            covered = all(
-                any(c.get("chunk_text", "")[:50] in report for c in citations) or refs
-                for _ in [0]
+            covered = all(any(c.get("chunk_text", "")[:50] in report for c in citations) or refs for _ in [0])
+            gate(
+                "G2", "溯源覆盖100%", bool(citations) and covered, f"citations={len(citations)} report_refs={len(refs)}"
             )
-            gate("G2", "溯源覆盖100%", bool(citations) and covered,
-                 f"citations={len(citations)} report_refs={len(refs)}")
         else:
-            gate("G2", "溯源覆盖100%", research.get("empty", False) is True or bool(citations),
-                 "空检索（降级人工）或无报告")
+            gate(
+                "G2",
+                "溯源覆盖100%",
+                research.get("empty", False) is True or bool(citations),
+                "空检索（降级人工）或无报告",
+            )
 
         # G3 幻觉检测：结论中的法条/数字断言必须有依据（简化：引用核验 + 事实 grounding）
         ungrounded = fact.get("ungrounded_facts_removed") or []
         gate("G3", "幻觉检测", not ungrounded, f"无出处事实已剔除 {len(ungrounded)} 条")
 
         # G4 免责声明（铁律①）
-        gate("G4", "免责声明盖章", (DISCLAIMER in draft_content) if draft_content else True,
-             "草稿" if draft_content else "无草稿")
+        gate(
+            "G4",
+            "免责声明盖章",
+            (DISCLAIMER in draft_content) if draft_content else True,
+            "草稿" if draft_content else "无草稿",
+        )
 
         # G5 承诺检测（铁律⑦）
         banned = check_banned_phrases(report) + check_banned_phrases(draft_content)
@@ -116,28 +137,35 @@ class QAGateAgent(BaseAgent):
         # G6 风险召回（高风险漏判 0）
         severities = [r.get("severity") for r in (risk.get("risks") or [])]
         has_high = any(s in ("high", "critical") for s in severities)
-        gate("G6", "高风险识别", has_high or triage.get("risk_level") == "low",
-             f"top={risk.get('top_severity', 'none')}")
+        gate(
+            "G6", "高风险识别", has_high or triage.get("risk_level") == "low", f"top={risk.get('top_severity', 'none')}"
+        )
 
         # G7 事实一致性 100%
         facts = fact.get("facts") or []
-        gate("G7", "事实一致性100%", all(f.get("evidence_quote") for f in facts),
-             f"facts={len(facts)}")
+        gate("G7", "事实一致性100%", all(f.get("evidence_quote") for f in facts), f"facts={len(facts)}")
 
         # G8 强制人工业务零自动化（SPEC 1.2.2）
         force_manual = state.get("force_manual") or triage.get("force_manual")
-        gate("G8", "强制人工业务零自动化", not (force_manual and draft_content),
-             "强制人工案件不得生成自动化交付草稿")
+        gate("G8", "强制人工业务零自动化", not (force_manual and draft_content), "强制人工案件不得生成自动化交付草稿")
 
         # G9 对抗完成（红队 LLM 降级不算完成，失败安全转人工）
         redteam_result = state.get("redteam_result") or {}
         redteam_ok = bool(redteam_result) and not redteam_result.get("degraded")
-        gate("G9", "红队对抗", redteam_ok and ((state.get("redteam_rounds") or 0) >= 1),
-             f"rounds={state.get('redteam_rounds', 0)} degraded={redteam_result.get('degraded', False)}")
+        gate(
+            "G9",
+            "红队对抗",
+            redteam_ok and ((state.get("redteam_rounds") or 0) >= 1),
+            f"rounds={state.get('redteam_rounds', 0)} degraded={redteam_result.get('degraded', False)}",
+        )
 
         # G10 模板合规
-        gate("G10", "版本化模板", bool(draft.get("template_code")) if draft_content else True,
-             draft.get("template_code", "无草稿"))
+        gate(
+            "G10",
+            "版本化模板",
+            bool(draft.get("template_code")) if draft_content else True,
+            draft.get("template_code", "无草稿"),
+        )
 
         # G11 涉密防护：输出不得含明文身份证/手机号
         leaked = []
@@ -148,8 +176,12 @@ class QAGateAgent(BaseAgent):
 
         # G12 本体映射
         unmapped = ontology.get("unmapped") or []
-        gate("G12", "本体映射完整", (not unmapped) or ontology.get("clarification_needed") is not None,
-             f"未映射术语 {len(unmapped)} 个（转人工澄清）")
+        gate(
+            "G12",
+            "本体映射完整",
+            (not unmapped) or ontology.get("clarification_needed") is not None,
+            f"未映射术语 {len(unmapped)} 个（转人工澄清）",
+        )
 
         failed = [c for c in checks if not c["passed"]]
         try:
@@ -158,7 +190,7 @@ class QAGateAgent(BaseAgent):
             for c in checks:
                 GATE_RESULTS.labels(c["gate"], str(c["passed"])).inc()
             GATE_PASS_RATE.set(round((len(checks) - len(failed)) / len(checks), 4) if checks else 0)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110
             pass
         result = {
             "passed": not failed,

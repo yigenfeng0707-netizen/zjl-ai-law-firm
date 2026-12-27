@@ -24,8 +24,17 @@ class LawyerDeskAgent(BaseAgent):
     max_retries = 0
 
     def input_keys(self) -> list[str]:
-        return ["case_id", "intake_result", "fact_result", "research_result", "risk_result",
-                "draft_result", "redteam_result", "gate_result", "lawyer_decision"]
+        return [
+            "case_id",
+            "intake_result",
+            "fact_result",
+            "research_result",
+            "risk_result",
+            "draft_result",
+            "redteam_result",
+            "gate_result",
+            "lawyer_decision",
+        ]
 
     def run(self, state: dict, ctx: AgentContext) -> dict:
         decision = state.get("lawyer_decision")

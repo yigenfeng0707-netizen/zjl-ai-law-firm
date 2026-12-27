@@ -56,18 +56,17 @@ class OntologyAgent(BaseAgent):
                 '输出 JSON：{"mappings": {"原术语": "标准化术语"}}'
             )
             degraded = recalled is None
-            normalized = ((recalled or {}).get("mappings") or {})
+            normalized = (recalled or {}).get("mappings") or {}
         else:
             normalized = {}
 
         # 强制映射到本体库（AI 不得自定义术语）
         lib = OntologyLibrary(ctx.db)
-        terms = set(normalized.values()) | {c for c in candidates if c in {e.name for e in lib.list_by_category("party")}}
         mapped, unmapped = lib.map_terms(sorted(set(normalized.values()) | candidates))
 
         result = {
-            "mapped": mapped,                # {术语: ONT_XXX}
-            "unmapped": unmapped,            # 未命中本体 → 人工澄清
+            "mapped": mapped,  # {术语: ONT_XXX}
+            "unmapped": unmapped,  # 未命中本体 → 人工澄清
             "clarification_needed": bool(unmapped),
             "normalized_terms": normalized,
             "llm_degraded": degraded,

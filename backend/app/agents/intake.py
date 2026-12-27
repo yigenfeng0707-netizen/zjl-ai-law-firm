@@ -46,8 +46,12 @@ class IntakeAgent(BaseAgent):
         if degraded:
             # 失败安全：LLM 不可用时不编造字段，按信息不全转补件/人工
             extracted = {
-                "case_type": "", "opposing_party": "", "demands": [],
-                "facts": description[:500], "parties": [], "materials": [],
+                "case_type": "",
+                "opposing_party": "",
+                "demands": [],
+                "facts": description[:500],
+                "parties": [],
+                "materials": [],
                 "missing_info": list(REQUIRED_INFO),
             }
         # 信息核验：缺项必须生成补件清单，不得静默推进

@@ -16,7 +16,7 @@ class CaseGraphState(TypedDict, total=False):
     agents_done: list[str]
 
     # ---- 输入 ----
-    client_input: dict          # 客户委托输入（需求描述、材料清单）
+    client_input: dict  # 客户委托输入（需求描述、材料清单）
     intake_result: dict | None
     conflict_result: dict | None
     triage_result: dict | None
@@ -35,11 +35,11 @@ class CaseGraphState(TypedDict, total=False):
     governance_result: dict | None
 
     # ---- 流程控制 ----
-    force_manual: bool          # 强制人工业务（SPEC 1.2.2：零自动化交付）
-    degraded_to_human: bool     # 熔断/异常降级人工
+    force_manual: bool  # 强制人工业务（SPEC 1.2.2：零自动化交付）
+    degraded_to_human: bool  # 熔断/异常降级人工
     degrade_reason: str | None
     gate_passed: bool
-    redteam_rounds: int         # 对抗轮次（防死循环，上限 2）
+    redteam_rounds: int  # 对抗轮次（防死循环，上限 2）
     lawyer_decision: dict | None  # 律师终审决定（approved/rejected + 批注）
     errors: list[str]
 

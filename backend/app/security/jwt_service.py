@@ -25,7 +25,7 @@ from backend.app.security.redis_client import get_redis
 ACCESS_TYPE = "access"
 REFRESH_TYPE = "refresh"
 
-_RV_PREFIX = "jwt:revoked:"   # 吊销集合按 jti
+_RV_PREFIX = "jwt:revoked:"  # 吊销集合按 jti
 _ROTATED_PREFIX = "jwt:rotated:"  # 已轮换（已使用）的 refresh jti，用于复用检测
 _SID_REVOKED_PREFIX = "jwt:sid_revoked:"  # 会话族吊销（复用检测时吊销整族）
 _RV_TTL_MARGIN = 60

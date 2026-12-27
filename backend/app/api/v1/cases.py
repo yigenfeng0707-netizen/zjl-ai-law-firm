@@ -6,12 +6,12 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from backend.app.api.v1.deps import require_perms
 from backend.app.audit.service import write_audit
 from backend.app.core.utils import DomainError, PermissionDeniedError
 from backend.app.crypto.service import decrypt_field, encrypt_field, mask_name
 from backend.app.db.session import get_db
 from backend.app.models import Case, CaseMember, CaseRiskLevel, CaseStatus, Client, User
-from backend.app.api.v1.deps import get_current_user, require_perms
 from backend.app.rbac.service import can_approve_case, is_lawyer, visible_case_ids
 from backend.app.schemas import CaseAssignRequest, CaseCreateRequest, CaseView, ClientCreateRequest, ClientView
 
@@ -20,9 +20,7 @@ router = APIRouter(prefix="/cases", tags=["案件"])
 
 def _next_case_no(db: Session) -> str:
     year = _now_year()
-    count = db.execute(
-        select(Case).where(Case.case_no.like(f"ZJL-{year}%"))
-    ).all()
+    count = db.execute(select(Case).where(Case.case_no.like(f"ZJL-{year}%"))).all()
     return f"ZJL-{year}-{len(count) + 1:05d}"
 
 
@@ -33,6 +31,7 @@ def _now_year() -> int:
 
 
 # ================= 客户 =================
+
 
 @router.post("/clients", response_model=ClientView, summary="创建客户（涉密字段加密入库）")
 def create_client(
@@ -52,8 +51,12 @@ def create_client(
     db.add(client)
     db.flush()
     write_audit(
-        db, trace_id=request.state.trace_id, actor_id=user.id,
-        action="CLIENT_CREATE", resource_type="client", resource_id=client.id,
+        db,
+        trace_id=request.state.trace_id,
+        actor_id=user.id,
+        action="CLIENT_CREATE",
+        resource_type="client",
+        resource_id=client.id,
         detail={"is_enterprise": body.is_enterprise},
     )
     db.commit()
@@ -67,6 +70,7 @@ def create_client(
 
 
 # ================= 案件 =================
+
 
 @router.post("", response_model=CaseView, summary="创建案件（自动编号 + 初始成员）")
 def create_case(
@@ -108,8 +112,12 @@ def create_case(
         )
     )
     write_audit(
-        db, trace_id=request.state.trace_id, actor_id=user.id,
-        action="CASE_CREATE", resource_type="case", resource_id=case.id,
+        db,
+        trace_id=request.state.trace_id,
+        actor_id=user.id,
+        action="CASE_CREATE",
+        resource_type="case",
+        resource_id=case.id,
         detail={"case_no": case.case_no, "risk": risk.value, "force_manual": case.force_manual},
     )
     db.commit()
@@ -148,8 +156,12 @@ def get_case(
     if not can_access_case(db, user, case_id):
         # 越权尝试必须留痕
         write_audit(
-            db, trace_id=request.state.trace_id, actor_id=user.id,
-            action="CASE_ACCESS_DENIED", resource_type="case", resource_id=case_id,
+            db,
+            trace_id=request.state.trace_id,
+            actor_id=user.id,
+            action="CASE_ACCESS_DENIED",
+            resource_type="case",
+            resource_id=case_id,
             result="denied",
         )
         db.commit()
@@ -198,8 +210,12 @@ def assign_member(
         db.add(member)
     db.flush()
     write_audit(
-        db, trace_id=request.state.trace_id, actor_id=user.id,
-        action="CASE_ASSIGN", resource_type="case", resource_id=case_id,
+        db,
+        trace_id=request.state.trace_id,
+        actor_id=user.id,
+        action="CASE_ASSIGN",
+        resource_type="case",
+        resource_id=case_id,
         detail={
             "target_user": body.user_id,
             "role_in_case": body.role_in_case,

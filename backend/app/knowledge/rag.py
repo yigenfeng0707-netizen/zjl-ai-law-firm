@@ -18,15 +18,16 @@ import structlog
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-logger = structlog.get_logger(__name__)
-
 from backend.app.core.config import get_settings
 from backend.app.models import KbChunk
+
+logger = structlog.get_logger(__name__)
 
 EMBED_DIM = 1024
 
 
 # ================= 向量化 =================
+
 
 def mock_embed(text: str) -> list[float]:
     """确定性 Mock 向量：字符 bigram 哈希词袋（单测/无密钥环境用）
@@ -40,7 +41,7 @@ def mock_embed(text: str) -> list[float]:
         padded = f"#{g}#"
         for i in range(len(padded) - 1):
             bg = padded[i : i + 2]
-            h = int(hashlib.md5(bg.encode()).hexdigest(), 16)
+            h = int(hashlib.md5(bg.encode(), usedforsecurity=False).hexdigest(), 16)
             vec[h % EMBED_DIM] += 1.0
     norm = math.sqrt(sum(v * v for v in vec)) or 1.0
     return [v / norm for v in vec]
@@ -71,14 +72,13 @@ def embed(text: str) -> list[float]:
                 logger.error("embed_api_failed_production", error=str(e)[:150])
                 from backend.app.core.utils import DomainError
 
-                raise DomainError(
-                    "向量化服务不可用，生产环境禁止回退 Mock 向量", code="EMBED_UNAVAILABLE"
-                ) from e
+                raise DomainError("向量化服务不可用，生产环境禁止回退 Mock 向量", code="EMBED_UNAVAILABLE") from e
             logger.warning("embed_api_failed_fallback_mock", error=str(e)[:150])
     return mock_embed(text)
 
 
 # ================= 检索结果 =================
+
 
 class KBHit:
     """检索命中（强制携带溯源）"""
@@ -118,7 +118,9 @@ class KnowledgeRAG:
 
     # ---------- 写入 ----------
 
-    def upsert_chunk(self, *, source_type: str, source_id: str, chunk_text: str, validity: str = "effective") -> KbChunk:
+    def upsert_chunk(
+        self, *, source_type: str, source_id: str, chunk_text: str, validity: str = "effective"
+    ) -> KbChunk:
         """写入/更新知识块（内容变更时向量同步重建）"""
         vec = embed(chunk_text)
         existing_id = self.db.execute(
@@ -128,7 +130,9 @@ class KnowledgeRAG:
         if existing_id:
             if self.is_pg:
                 self.db.execute(
-                    text("UPDATE kb_chunks SET chunk_text=:ct, embedding=CAST(:em AS vector), validity=:v WHERE id=:id"),
+                    text(
+                        "UPDATE kb_chunks SET chunk_text=:ct, embedding=CAST(:em AS vector), validity=:v WHERE id=:id"
+                    ),
                     {"ct": chunk_text, "em": json.dumps(vec), "v": validity, "id": existing_id},
                 )
             else:
@@ -138,8 +142,11 @@ class KnowledgeRAG:
                 )
             return self.db.get(KbChunk, existing_id)
         kb = KbChunk(
-            source_type=source_type, source_id=source_id, chunk_text=chunk_text,
-            embedding=vec, validity=validity,
+            source_type=source_type,
+            source_id=source_id,
+            chunk_text=chunk_text,
+            embedding=vec,
+            validity=validity,
         )
         self.db.add(kb)
         self.db.flush()
@@ -179,10 +186,7 @@ class KnowledgeRAG:
         sql += " ORDER BY embedding <=> CAST(:qv AS vector) LIMIT :k"
         params["k"] = top_k
         rows = self.db.execute(text(sql), params).fetchall()
-        return [
-            KBHit(r[0], r[1], r[2], r[3], float(r[5]), r[4])
-            for r in rows if float(r[5]) >= min_score
-        ]
+        return [KBHit(r[0], r[1], r[2], r[3], float(r[5]), r[4]) for r in rows if float(r[5]) >= min_score]
 
     def _search_memory(self, qvec, source_types, top_k, min_score, include_repealed) -> list[KBHit]:
         stmt = text("SELECT id, source_type, source_id, chunk_text, embedding, validity FROM kb_chunks")
@@ -197,7 +201,7 @@ class KnowledgeRAG:
                 vec = r[4] if isinstance(r[4], list) else json.loads(r[4])
             except (TypeError, json.JSONDecodeError):
                 continue
-            score = sum(a * b for a, b in zip(qvec, vec))
+            score = sum(a * b for a, b in zip(qvec, vec, strict=False))
             hits.append(KBHit(r[0], r[1], r[2], r[3], score, r[5]))
         hits.sort(key=lambda h: -h.score)
         return [h for h in hits[:top_k] if h.score >= min_score]

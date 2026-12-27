@@ -12,19 +12,17 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.graph import END, START, StateGraph
-from langgraph.types import Command, interrupt
+from langgraph.types import interrupt
 from typing_extensions import TypedDict
 
-from backend.app.agents import AGENTS, get_agent
+from backend.app.agents import get_agent
 from backend.app.agents.base import AgentContext, DomainError
 from backend.app.core.config import get_settings
-from backend.app.core.utils import utcnow
-
 
 _saver: PostgresSaver | None = None
 _saver_cm: Any = None  # 持有上下文管理器引用（GC 终结器会关闭底层连接）
@@ -49,6 +47,7 @@ def get_checkpointer() -> PostgresSaver:
 
 
 # ================= 图状态 =================
+
 
 class CaseGraphState(TypedDict, total=False):
     """案件编排状态（对齐 16 Agent 流转）"""
@@ -102,6 +101,7 @@ def run_with_resume(graph, state: CaseGraphState, thread_id: str) -> dict[str, A
 
 # ================= 节点工厂 =================
 
+
 def _make_agent_node(node: str):
     """Agent 节点包装：独立 DB 会话 + 失败安全降级（SPEC 1.4.2）"""
 
@@ -142,11 +142,13 @@ def _lawyer_desk_node(state: CaseGraphState) -> dict:
         updates = agent.execute(state, ctx)
         # 首次执行产出审批包并 interrupt（铁律⑤：未终审不交付）
         if (updates.get("lawyer_result") or {}).get("awaiting_review"):
-            decision = interrupt({
-                "type": "lawyer_review",
-                "case_id": state["case_id"],
-                "package": updates["lawyer_result"],
-            })
+            decision = interrupt(
+                {
+                    "type": "lawyer_review",
+                    "case_id": state["case_id"],
+                    "package": updates["lawyer_result"],
+                }
+            )
             # 恢复：注入律师决定，重跑本节点完成审批记录
             state = {**state, "lawyer_decision": decision}
             updates = agent.execute(state, ctx)
@@ -156,6 +158,7 @@ def _lawyer_desk_node(state: CaseGraphState) -> dict:
 
 
 # ================= 条件路由 =================
+
 
 def _route_after_conflict(state: CaseGraphState) -> str:
     conflict = state.get("conflict_result") or {}
@@ -200,6 +203,7 @@ def _route_after_lawyer(state: CaseGraphState) -> str:
 
 # ================= 生产主图 =================
 
+
 def build_production_graph(checkpointer=None):
     """16 Agent 生产主图（SPEC 1.3.1 业务编排层）"""
     g = StateGraph(CaseGraphState)
@@ -242,16 +246,24 @@ def build_production_graph(checkpointer=None):
     g.add_edge("risk", "draft")
     g.add_edge("draft", "redteam")
     g.add_edge("redteam", "qa_gate")
-    g.add_conditional_edges("qa_gate", _route_after_qa, {
-        "lawyer_desk": "lawyer_desk",
-        "draft": "draft",
-        "human_degrade": "human_degrade",
-    })
-    g.add_conditional_edges("lawyer_desk", _route_after_lawyer, {
-        "delivery": "delivery",
-        "case_ops": "case_ops",
-        "human_degrade": "human_degrade",
-    })
+    g.add_conditional_edges(
+        "qa_gate",
+        _route_after_qa,
+        {
+            "lawyer_desk": "lawyer_desk",
+            "draft": "draft",
+            "human_degrade": "human_degrade",
+        },
+    )
+    g.add_conditional_edges(
+        "lawyer_desk",
+        _route_after_lawyer,
+        {
+            "delivery": "delivery",
+            "case_ops": "case_ops",
+            "human_degrade": "human_degrade",
+        },
+    )
     g.add_edge("delivery", "case_ops")
     g.add_conditional_edges("case_ops", _route_after_caseops, {"finance": "finance", "end": END})
     g.add_edge("finance", "learning")
@@ -270,6 +282,7 @@ def get_compiled_graph(checkpointer=None) -> Any:
 
 
 # ================= 最小验证图（阶段一遗留，单测用） =================
+
 
 def build_demo_graph(llm_fn: Callable[[str], str] | None = None) -> Any:
     """intake → triage 两节点验证图，证明编排 + checkpoint 可用"""
@@ -304,9 +317,7 @@ def build_demo_graph(llm_fn: Callable[[str], str] | None = None) -> Any:
 def _default_llm(prompt: str) -> str:
     from orchestrator.model_router import Complexity, Sensitivity, get_model_router
 
-    return get_model_router().complete(
-        prompt, complexity=Complexity.LOW, sensitivity=Sensitivity.INTERNAL
-    )["content"]
+    return get_model_router().complete(prompt, complexity=Complexity.LOW, sensitivity=Sensitivity.INTERNAL)["content"]
 
 
 class _MemoryCheckpointer:

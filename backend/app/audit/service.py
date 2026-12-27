@@ -20,7 +20,7 @@ from backend.app.core.utils import gen_id, utcnow
 from backend.app.crypto.service import sanitize_for_log
 from backend.app.models import AuditLog
 
-GENESIS = hashlib.sha256("ZJL-AUDIT-GENESIS-V1".encode()).hexdigest()
+GENESIS = hashlib.sha256(b"ZJL-AUDIT-GENESIS-V1").hexdigest()
 
 
 def normalize_ts(dt) -> str:
@@ -110,9 +110,7 @@ def _stringify(value) -> str | None:
 
 def verify_chain(db: Session, limit: int = 5000) -> tuple[bool, int, list[int]]:
     """校验哈希链完整性（监管核查导出用）。返回 (是否完整, 校验条数, 断点id列表)"""
-    rows = db.execute(
-        select(AuditLog).order_by(AuditLog.id.asc()).limit(limit)
-    ).scalars().all()
+    rows = db.execute(select(AuditLog).order_by(AuditLog.id.asc()).limit(limit)).scalars().all()
 
     broken: list[int] = []
     prev_hash = GENESIS

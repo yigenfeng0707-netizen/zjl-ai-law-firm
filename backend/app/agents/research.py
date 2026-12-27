@@ -54,8 +54,7 @@ class ResearchAgent(BaseAgent):
 
         # 逐条生成带溯源的检索摘要（LLM 仅做摘要组织，事实与引用以检索结果为准）
         provenance_lines = [
-            f"[{i}] {h.chunk_text[:200]}（溯源: {h.source_type}:{h.source_id}）"
-            for i, h in enumerate(hits, 1)
+            f"[{i}] {h.chunk_text[:200]}（溯源: {h.source_type}:{h.source_id}）" for i, h in enumerate(hits, 1)
         ]
         summary = self.llm_complete(
             "基于以下检索结果，生成案件法律检索报告（分点陈述）。\n"

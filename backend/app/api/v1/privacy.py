@@ -31,18 +31,24 @@ def export_my_data(
     user: User = Depends(get_current_user),
 ):
     roles = load_user_roles(db, user.id)
-    case_rows = db.execute(
-        select(Case)
-        .join(CaseMember, CaseMember.case_id == Case.id)
-        .where(CaseMember.user_id == user.id)
-    ).scalars().all()
+    case_rows = (
+        db.execute(select(Case).join(CaseMember, CaseMember.case_id == Case.id).where(CaseMember.user_id == user.id))
+        .scalars()
+        .all()
+    )
     audit_count = db.query(AuditLog).filter(AuditLog.actor_id == user.id).count()
-    recent_audits = db.execute(
-        select(AuditLog).where(AuditLog.actor_id == user.id).order_by(AuditLog.created_at.desc()).limit(100)
-    ).scalars().all()
+    recent_audits = (
+        db.execute(select(AuditLog).where(AuditLog.actor_id == user.id).order_by(AuditLog.created_at.desc()).limit(100))
+        .scalars()
+        .all()
+    )
     write_audit(
-        db, trace_id=request.state.trace_id, actor_id=user.id,
-        action="PRIVACY_DATA_EXPORT", resource_type="user", resource_id=user.id,
+        db,
+        trace_id=request.state.trace_id,
+        actor_id=user.id,
+        action="PRIVACY_DATA_EXPORT",
+        resource_type="user",
+        resource_id=user.id,
     )
     db.commit()
     return {
@@ -58,8 +64,7 @@ def export_my_data(
             "last_login_at": user.last_login_at.isoformat() if user.last_login_at else None,
         },
         "related_cases": [
-            {"id": c.id, "case_no": c.case_no, "title": c.title, "status": str(c.status)}
-            for c in case_rows
+            {"id": c.id, "case_no": c.case_no, "title": c.title, "status": str(c.status)} for c in case_rows
         ],
         "activity_summary": {
             "audit_records": audit_count,
@@ -101,8 +106,12 @@ def delete_account(
         revoke_token(principal.token_id)
         revoke_session(getattr(principal, "sid", None))
     write_audit(
-        db, trace_id=request.state.trace_id, actor_id=user_id,
-        action="PRIVACY_DELETE_REQUEST", resource_type="user", resource_id=user_id,
+        db,
+        trace_id=request.state.trace_id,
+        actor_id=user_id,
+        action="PRIVACY_DELETE_REQUEST",
+        resource_type="user",
+        resource_id=user_id,
         detail={"anonymized": True},
     )
     db.commit()

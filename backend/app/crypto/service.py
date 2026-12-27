@@ -59,7 +59,7 @@ class KeyManager:
             decoded = base64.urlsafe_b64decode(raw.encode())
             if len(decoded) == 32:
                 return raw.encode()
-        except Exception:
+        except Exception:  # noqa: S110 非标准密钥按原始口令哈希兜底
             pass
         return base64.urlsafe_b64encode(hashlib.sha256(raw.encode()).digest())
 
@@ -97,6 +97,7 @@ key_manager = KeyManager()
 
 
 # ================= 字段加密 =================
+
 
 def encrypt_field(plaintext: str | None) -> str | None:
     """涉密字段加密入库；None 透传（数据库 NULL 语义）"""
@@ -165,6 +166,7 @@ def desensitize(text: str | None) -> str | None:
 
 
 # ================= 数据分级（SPEC 1.5） =================
+
 
 def assert_not_secret_to_public(level: str, destination: str) -> None:
     """铁律⑥：禁止客户涉密原始数据公域外流

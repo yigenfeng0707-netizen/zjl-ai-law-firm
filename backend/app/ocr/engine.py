@@ -30,8 +30,8 @@ def tesseract_ocr(image_path: str) -> dict:
     """调用 tesseract CLI 输出 TSV，解析文本与平均置信度（中文为主，OCR_LANG 可覆盖）"""
     lang = os.getenv("OCR_LANG", "chi_sim")
     try:
-        out = subprocess.run(
-            ["tesseract", image_path, "stdout", "-l", lang, "--psm", "6", "tsv"],
+        out = subprocess.run(  # noqa: S603 固定参数列表，无 shell
+            ["tesseract", image_path, "stdout", "-l", lang, "--psm", "6", "tsv"],  # noqa: S607
             capture_output=True,
             timeout=120,
         )
@@ -43,8 +43,7 @@ def tesseract_ocr(image_path: str) -> dict:
     raw = (out.stdout or b"").decode("utf-8", errors="replace")
     rows = list(csv.reader(io.StringIO(raw), delimiter="\t"))
     if not rows:
-        return {"text": "", "language": lang, "confidence": 0.0,
-                "needs_review": True, "provider": "tesseract"}
+        return {"text": "", "language": lang, "confidence": 0.0, "needs_review": True, "provider": "tesseract"}
     header, body = rows[0], rows[1:]
     idx = {name: i for i, name in enumerate(header)}
     lines: dict[tuple[str, str, str], list[str]] = {}

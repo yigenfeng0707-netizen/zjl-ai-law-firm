@@ -52,9 +52,7 @@ def put_encrypted(object_key: str, data: bytes, content_type: str = "application
         raise DomainError("加密失败", code="STORAGE_ENCRYPT_FAILED")
     raw = cipher.encode("utf-8")
     try:
-        _client().put_object(
-            bucket, object_key, BytesIO(raw), length=len(raw), content_type="application/octet-stream"
-        )
+        _client().put_object(bucket, object_key, BytesIO(raw), length=len(raw), content_type="application/octet-stream")
     except Exception as e:  # noqa: BLE001
         raise DomainError(f"上传对象存储失败: {str(e)[:120]}", code="STORAGE_UNAVAILABLE") from e
     return len(data)

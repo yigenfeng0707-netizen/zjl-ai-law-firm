@@ -32,9 +32,7 @@ class RedTeamAgent(BaseAgent):
             f"- {f.get('action', '')}（{f.get('time', '时间待补')}）依据: {f.get('evidence_quote', '')[:80]}"
             for f in (fact.get("facts") or [])[:15]
         )
-        citations = "\n".join(
-            f"- {c.get('chunk_text', '')[:100]}" for c in (research.get("citations") or [])[:8]
-        )
+        citations = "\n".join(f"- {c.get('chunk_text', '')[:100]}" for c in (research.get("citations") or [])[:8])
 
         attack = self.llm_json_optional(
             "你是对方当事人的代理律师。请全力攻击以下案件的薄弱点：\n\n"

@@ -1,8 +1,8 @@
-# -*- coding: utf-8 -*-
 """Windows OCR 桥接：调用系统自带 Windows.Media.Ocr（离线、私有、零外部依赖）
 
 低置信度结果标记 needs_review=true（SPEC 阶段四：低置信度人工提示）。
 """
+
 from __future__ import annotations
 
 import json
@@ -90,17 +90,26 @@ $maxScore = ($result.Lines | Measure-Object -Property MaxLineScore -Maximum).Max
 } catch {
 @{ text = ""; error = $_.Exception.Message; needs_review = true } | ConvertTo-Json -Compress | Out-File -FilePath '%s' -Encoding utf8
 }
-""" % (image_path, str(Path(tempfile.gettempdir()) / "zjl_ocr_out.json"), str(Path(tempfile.gettempdir()) / "zjl_ocr_out.json"))
+""" % (
+        image_path,
+        str(Path(tempfile.gettempdir()) / "zjl_ocr_out.json"),
+        str(Path(tempfile.gettempdir()) / "zjl_ocr_out.json"),
+    )
     ps_file = Path(tempfile.gettempdir()) / f"zjl_ocr_{abs(hash(image_path)) % 99999}.ps1"
-    ps_file.write_text('[Console]::OutputEncoding = [System.Text.Encoding]' + chr(10) + ps, encoding="utf-8-sig")
+    ps_file.write_text("[Console]::OutputEncoding = [System.Text.Encoding]" + chr(10) + ps, encoding="utf-8-sig")
     try:
-        out = subprocess.run(
-            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ps_file)],
-            capture_output=True, timeout=120,
+        out = subprocess.run(  # noqa: S603 固定参数列表，无 shell
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ps_file)],  # noqa: S607
+            capture_output=True,
+            timeout=120,
         )
         out_path = Path(tempfile.gettempdir()) / "zjl_ocr_out.json"
         if not out_path.exists():
-            return {"text": "", "error": (out.stderr or b"").decode("utf-8", errors="replace")[-300:], "needs_review": True}
+            return {
+                "text": "",
+                "error": (out.stderr or b"").decode("utf-8", errors="replace")[-300:],
+                "needs_review": True,
+            }
         data = json.loads(out_path.read_text(encoding="utf-8-sig"))
         out_path.unlink(missing_ok=True)
         if "error" in data:

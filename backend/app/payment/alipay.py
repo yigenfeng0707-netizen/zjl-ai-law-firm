@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Alipay 支付模块（SPEC 阶段四）
 
 协议：RSA2(SHA256withRSA) 签名 / 验签，网关接口对齐支付宝开放平台。
@@ -9,6 +8,7 @@
 
 安全铁律：回调必须验签；金额以我方订单表为准，不信任通知报文金额。
 """
+
 from __future__ import annotations
 
 import base64
@@ -37,6 +37,7 @@ def alipay_mode() -> str:
 
 
 # ================= RSA2 签名/验签 =================
+
 
 def rsa2_sign(content: str, private_key_pem: str) -> str:
     """SHA256withRSA 签名（支付宝规范）"""
@@ -76,6 +77,7 @@ def _sign_params(params: dict, private_key_pem: str) -> dict:
 
 # ================= 业务接口 =================
 
+
 def build_pay_form(order_no: str, amount: float, subject: str, notify_url: str) -> dict:
     """构造支付参数。mock 模式返回模拟收银台参数；真实模式返回跳转网关参数。"""
     mode = alipay_mode()
@@ -88,24 +90,33 @@ def build_pay_form(order_no: str, amount: float, subject: str, notify_url: str) 
             "subject": subject,
             "pay_url": f"/pay/mock?order_no={order_no}",  # 本地模拟收银台
         }
-    biz = json.dumps({
-        "out_trade_no": order_no,
-        "total_amount": f"{amount:.2f}",
-        "subject": subject,
-        "product_code": "FAST_INSTANT_TRADE_PAY",
-    }, ensure_ascii=False)
-    gateway = ("https://openapi-sandbox.dl.alipaydev.com/gateway.do" if mode == "sandbox"
-               else "https://openapi.alipay.com/gateway.do")
-    params = _sign_params({
-        "app_id": s.alipay_app_id,
-        "method": "alipay.trade.page.pay",
-        "format": "JSON",
-        "charset": "utf-8",
-        "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
-        "version": "1.0",
-        "notify_url": notify_url,
-        "biz_content": biz,
-    }, s.alipay_app_private_key)
+    biz = json.dumps(
+        {
+            "out_trade_no": order_no,
+            "total_amount": f"{amount:.2f}",
+            "subject": subject,
+            "product_code": "FAST_INSTANT_TRADE_PAY",
+        },
+        ensure_ascii=False,
+    )
+    gateway = (
+        "https://openapi-sandbox.dl.alipaydev.com/gateway.do"
+        if mode == "sandbox"
+        else "https://openapi.alipay.com/gateway.do"
+    )
+    params = _sign_params(
+        {
+            "app_id": s.alipay_app_id,
+            "method": "alipay.trade.page.pay",
+            "format": "JSON",
+            "charset": "utf-8",
+            "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "version": "1.0",
+            "notify_url": notify_url,
+            "biz_content": biz,
+        },
+        s.alipay_app_private_key,
+    )
     return {"mode": mode, "gateway": gateway, "query": urlencode(params)}
 
 
@@ -123,8 +134,7 @@ def verify_notify(data: dict) -> bool:
 
 def _mock_token() -> str:
     s = _settings()
-    return s.alipay_mock_token or "mock-" + hashlib.sha256(
-        (s.secret_key + "alipay-mock").encode()).hexdigest()[:16]
+    return s.alipay_mock_token or "mock-" + hashlib.sha256((s.secret_key + "alipay-mock").encode()).hexdigest()[:16]
 
 
 def mock_pay(order_no: str, amount: float) -> dict:
