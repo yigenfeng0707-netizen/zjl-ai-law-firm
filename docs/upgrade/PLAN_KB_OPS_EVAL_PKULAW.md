@@ -83,37 +83,40 @@
 
 ## 3. 北大法宝接入方案
 
-> 以下信息基于 2026-12-27 公开资料（mcp.pkulaw.com 文档/应用中心/CLI 包说明）；**端点路径、工具名与积分单价以控制台与 `tools/list` 实际返回为准**，适配层按"能力 → 工具名可配置"设计以抵御改名。
+> **2026-12-27 实测更新**：已用真实 Token 完成网关探活（结果见 §3.7），以下端点、协议行为与工具名均为实测确认值；积分单价取自 `list_entitlements` 实时返回。新增/变更时仍以 `tools/list` 与 `list_entitlements` 为准。
 
 ### 3.1 接入线路对比与选型
 
 | 线路 | 能力 | 认证 | 计费 | 适用性 |
 |---|---|---|---|---|
-| **MCP 网关** `https://apim-gateway.pkulaw.com/<service>/mcp`（Streamable HTTP，JSON-RPC 2.0） | 14 个服务：法规语义/关键词检索、精准取条、法规沿革（4 工具）、案例语义/关键词检索、法条识别与溯源、案号识别、引用核验、法宝超链、行政执法、检察文书、期刊等 | 控制台创建应用 → 开通服务 → 生成 Access Token（或 API Key），`Authorization: Bearer <TOKEN>` | 积分制（预充值，按调用扣积分；各工具单价以控制台为准；新用户有赠送积分与免费试用额度） | **推荐**：官方主推、结构化 JSON、可程序化调用、单 Token 通吃 |
-| CLI `@pkulaw/mcp-cli`（npm，MIT） | 与 MCP 同工具集；`tools/list`、`tools/call`、`get_points_balance` 等 | 同上 Token（`auth login --authorization "Bearer ..."`） | 同 MCP | 运维/批量脚本辅助（需 Node ≥18）；**不放进 API 容器运行时** |
+| **MCP 网关** `https://apim-gateway.pkulaw.com/mcp-law-agg/mcp`（综合检索聚合端点，Streamable HTTP，JSON-RPC 2.0，**无状态**：不返回 `Mcp-Session-Id`） | 聚合全部已开启服务：实测 16 个服务已开启、`tools/list` 返回 **28 个工具**（法规检索/精准取条/版本沿革/案例检索/引用溯源/期刊/行政执法/检察文书/积分等） | 控制台创建应用 → 开通服务 → 生成 Access Token，`Authorization: Bearer <TOKEN>` | 积分制：按调用扣积分（25/75/125 分/次，见 §3.7） | **已采用**：官方主推、结构化/文本混合返回、单 Token 通吃 |
+| CLI `@pkulaw/mcp-cli`（npm，MIT） | 与 MCP 同工具集；`auth login --authorization "Bearer ..."`、`search_law_articles`、`search_cases` 等 | 同上 Token | 同 MCP | 运维/批量脚本辅助（需 Node ≥18）；**不放进 API 容器运行时** |
 | 老 OpenAPI `openapi.pkulaw.cn` | 仅 5 个接口（按案号取引用法规、支付、到期提醒、统计） | 商务 | 合同制 | 仅"按案号反查引用法规"可作补充，需商务确认 |
 | 企业合规数据 API（hegui.pkulaw.com） | 合规义务查询/下载、法规更新推送、法规下载 | 商务 | 合同制 | 二期：可评估"法规更新推送"替代轮询 |
 
-**选型结论**：MCP 网关 + 自研 Python 适配层（`httpx`）；CLI 仅用于本地调试与运维核账。
+**选型结论**：MCP 聚合网关（`/mcp-law-agg/mcp`）+ 自研 Python 适配层（`httpx`）；CLI 仅用于本地调试与运维核账。
 
-### 3.2 能力 → 业务用途映射
+### 3.2 能力 → 业务用途映射（工具名已实测确认）
 
-| 业务用途 | 北大法宝服务（工具，名称以 `tools/list` 为准） | 落地位置 |
-|---|---|---|
-| 法规/法条检索（扩容采集 + 在线补全） | 检索法律法规-关键词（`search_laws_by_keyword` / `search_law_articles_by_keyword`）；检索法律法规-语义（`search_laws` / `search_law_articles`） | `pkulaw_ingest` 采集草稿；`LawLibrary.search` 未命中时的在线补充（受开关与预算控制） |
-| 精准取条文 | 精准查找法条（`get_law_article` / `get_law_articles_by_range`，连续条文最多跨 10 条） | 采集入库：按法名 + 条号批量拉取原文 |
-| 法规版本链与条文沿革 | 法规与法条沿革（`list_law_versions` / `list_related_legal_materials` / `get_law_article_history` / `diff_law_article_versions`） | `law_versions` 表；失效/修订判定与"失效依据"填写；**KB-04 版本溯源** |
-| 案例检索 | 检索司法案例-关键词（`search_cases_by_keyword`）/ 语义（`search_cases`）——**返回裁判结构段 + 法宝链接，不返回整篇文书** | 指导性案例/参考案例采集草稿（存摘要 + 链接 + 案号） |
-| 法条识别与溯源 | 法条识别与溯源（`recognize_law_citations`） | 文档/合同中的引用识别；评测集自动预标引用 |
-| 引用核验（幻觉校验） | 修正生成幻觉-法条（`verify_law_citations`） | QAGate / Governance 的**外部核验增强**（本地库未命中时二次核验，仍失败则拦截） |
-| 案号识别与溯源 | 案号识别与溯源（`recognize_case_numbers`） | 判例采集时案号标准化、去重 |
-| 积分与开通核账 | 账户服务（`get_points_balance` / `list_entitlements` / `get_points_usage`，不扣积分） | 每日预算巡检任务 + 告警 |
+| 业务用途 | 北大法宝服务（**实测工具名**） | 单价（分/次） | 落地位置 |
+|---|---|---|---|
+| 法规/法条检索（扩容采集 + 在线补全） | 检索法律法规-关键词：`search_law_articles_by_keyword`（`fulltext` 必填，返回条号/完整条文/命中片段/时效/效力位阶/链接）、`search_laws_by_keyword`；语义：`search_law_articles`、`search_laws` | 25 / 125 | `pkulaw_ingest` 采集草稿；`LawLibrary.search` 未命中时的在线补充（受开关与预算控制） |
+| 精准取条文 | `get_law_article`（`law_title` + `article_number`）、`get_law_articles_by_range`（`start_article_number` + `end_article_number`） | 25 | 采集入库：按法名 + 条号批量拉取原文 |
+| 法规版本链与条文沿革 | `list_law_versions`（`law_title`）、`list_related_legal_materials`、`get_law_article_history`（可传 `as_of`）、`diff_law_article_versions`（`from_version`/`to_version`） | 75 | `law_versions` 表；失效/修订判定与"失效依据"填写；**KB-04 版本溯源** |
+| 案例检索 | `search_cases_by_keyword`（案号/标题/案由/当事人/裁判要点/罪名/筛选）、`search_cases`（语义类案）——**返回题录 + 裁判结构段 + 法宝链接，不返回整篇文书** | 25 / 125 | 指导性案例/参考案例采集草稿（存摘要 + 链接 + 案号） |
+| 法条识别与溯源 | `recognize_law_citations`（`text`，返回标准名称、时效、条文全文、来源链接） | 125 | 文档/合同中的引用识别；评测集自动预标引用 |
+| 引用核验（幻觉校验） | `verify_law_citations`（修正生成幻觉-法条） | 125 | QAGate / Governance 的**外部核验增强**（本地库未命中时二次核验，仍失败则拦截） |
+| 案号识别与溯源 | `recognize_case_numbers`（`text`） | 125 | 判例采集时案号标准化、去重 |
+| 法宝超链 | `add_law_links`（`message`，给正文中的法规名/条号加 Markdown 链接，不检索、不判时效） | 125 | 交付物/文书导出时可选加链（仅展示增强，不替代引用核验） |
+| 其他检索 | `search_journal_articles`、`search_enforcement`、`search_procuratorate`、`get_journal_author`、`submit_feedback` | 125 / 75 / 0 | 二期评估（期刊/执法/检察文书） |
+| 积分与开通核账 | `get_points_balance`、`get_points_usage`、`list_entitlements`（不扣积分） | 0 | 每日预算巡检任务 + 告警 |
+| 运营/成长类（**不接入业务**） | `claim_daily_points`、`get_growth_status`、`get_invite_link`、`bind_invite_code` | 0 | 忽略（仅控制台活动用） |
 
 > 明确边界：司法案例接口**不提供整篇裁判文书全文**；本项目判例库只存"案号、标题、法院、裁判日期、裁判要点/结构段摘要、法宝原文链接"，不承诺全文，不做整篇存储与再分发。
 
 ### 3.3 鉴权与配置
 
-控制台步骤（一次性，人工完成）：`mcp.pkulaw.com` 注册 → 控制台「应用管理」创建应用 → 开通所需服务（建议先开通：法律法规-关键词、精准查找法条、法规与法条沿革、法条识别与溯源、修正生成幻觉-法条、司法案例-关键词；语义检索按预算再开）→「密钥管理」生成 Token 认证 → 在 MCP Playground 用 `Authorization: Bearer <TOKEN>` 调试连通。
+控制台步骤（已完成，2026-12-27）：登录 `mcp.pkulaw.com` → 控制台创建应用并开通服务（实测 16 个服务全部已开启）→ 生成 Access Token → 已写入项目 `.env`（`PKULAW_TOKEN`，600 权限）与 WorkBuddy 自定义连接器配置（`~/.workbuddy-ai/mcp.json` 的 `pkulaw-search`）。
 
 环境变量（追加到 `.env` / `.env.example` / 生产 `.env` 600 权限）：
 
@@ -122,16 +125,16 @@
 | `PKULAW_ENABLED` | `false` | 总开关；关闭时适配层直接返回 `PKULAW_DISABLED`，不发起任何外部请求 |
 | `PKULAW_TOKEN` | `""` | Access Token（Bearer）；**只存环境变量，不进代码/日志/前端** |
 | `PKULAW_GATEWAY_BASE` | `https://apim-gateway.pkulaw.com` | 网关基址；测试网关 `https://test-apim-gateway.pkulaw.com` |
-| `PKULAW_ENDPOINTS_JSON` | 内置默认映射 | `{"law_keyword": "/mcp-law/mcp", ...}` 覆盖各服务端点，抵御路径变更 |
-| `PKULAW_TOOLS_JSON` | 内置默认映射 | `{"law_keyword": "search_law_articles_by_keyword", ...}` 工具名覆盖 |
+| `PKULAW_ENDPOINT` | `/mcp-law-agg/mcp` | 综合检索聚合端点（含全部已开启服务，实测 28 工具）；如需按服务拆分可用 `PKULAW_ENDPOINTS_JSON` 覆盖 |
+| `PKULAW_TOOLS_JSON` | 内置默认映射 | 工具名覆盖（实测名见 §3.2），抵御改名 |
 | `PKULAW_TIMEOUT_SECONDS` | `20` | 单次调用超时（比 LLM 短，避免拖垮请求链路） |
-| `PKULAW_DAILY_CALL_BUDGET` | `500` | 每日外部调用上限（与积分预算联动；0=不限，仅限内网/离线任务） |
+| `PKULAW_DAILY_CALL_BUDGET` | `40` | 每日外部调用上限（按当前 1000 积分、25 分/次保守估算；0=不限，仅限离线任务） |
 | `PKULAW_CACHE_TTL_SECONDS` | `604800` | 检索/取条结果缓存（Redis，按"工具+参数"哈希）7 天 |
 | `PKULAW_SECRET_CASE_BLOCK` | `true` | 涉密案件（SECRET）禁止任何公域数据源调用（与铁律⑥一致） |
 
 ### 3.4 适配层实现要点（`backend/app/knowledge/pkulaw_client.py`）
 
-1. **协议**：MCP Streamable HTTP。`POST <gateway><endpoint>`，头：`Authorization: Bearer`、`Content-Type: application/json`、`Accept: application/json, text/event-stream`。流程：`initialize`（带 `protocolVersion`、`clientInfo`）→ 记录响应头 `Mcp-Session-Id` → `notifications/initialized` → `tools/call`。响应可能是 `application/json` 或 SSE（逐行 `data: {...}`），解析取最后一个 JSON-RPC 结果；`isError=true` 视为业务失败抛出 `PKULAW_TOOL_ERROR`。
+1. **协议（已实测）**：MCP Streamable HTTP。`POST https://apim-gateway.pkulaw.com/mcp-law-agg/mcp`，头：`Authorization: Bearer`、`Content-Type: application/json`、`Accept: application/json, text/event-stream`、`MCP-Protocol-Version: 2025-03-26`。流程：`initialize`（`protocolVersion: "2025-03-26"`、`clientInfo`）→ `notifications/initialized`（返回 202）→ `tools/call`。**聚合网关是无状态的：响应头不返回 `Mcp-Session-Id`，后续请求无需会话头**；响应为 `text/event-stream`（逐行 `data: {...}`，取最后一个 JSON-RPC 结果）。`result.content[0].text` 为 **Markdown/纯文本**（非 JSON）：法规检索/取条返回"《法名(版本)》第X条（时效）+ 施行日期 + 条文 + gid + 法宝链接"，需按行解析；`isError=true` 视为业务失败抛出 `PKULAW_TOOL_ERROR`。
 2. **工具发现**：启动或首次调用时 `tools/list` 拉取工具清单并缓存（TTL 1 天），与 `PKULAW_TOOLS_JSON` 映射比对；找不到即 `PKULAW_TOOL_MISSING`（显式失败，不猜参数）。
 3. **超时/重试/熔断**：`httpx.Client(timeout=PKULAW_TIMEOUT_SECONDS)`；仅对网络超时/5xx 重试 1 次（指数退避）；401/403/402/429 不重试并区分错误码（`PKULAW_UNAUTHORIZED` / `PKULAW_FORBIDDEN` / `PKULAW_QUOTA_EXCEEDED` / `PKULAW_RATE_LIMITED`）；复用现有 `CircuitBreaker` 思路做服务级熔断（Redis key `zjl:cb:pkulaw:*`），熔断期间直接降级。
 4. **预算护栏**：Redis 日计数器 `zjl:pkulaw:calls:{YYYYMMDD}`，调用前 `INCR` + 判上限；超限抛 `PKULAW_BUDGET_EXCEEDED` 并告警（复用监控 webhook）；每日定时任务调 `get_points_usage` 记录积分消耗到审计/指标，余额低于阈值告警。
@@ -174,6 +177,22 @@ backend/app/core/config.py  # 新增 pkulaw_* 配置项
 3. 涉密案件（`DataLevel.SECRET` / `Sensitivity.SECRET`）禁止调用任何公域数据源（`PKULAW_SECRET_CASE_BLOCK=true` 硬拦截，单测覆盖）。
 4. 引用展示必须带法宝原文链接与"数据来源：北大法宝，抓取时间"标注；AI 输出中的法条引用仍须过本地 `LawLibrary.verify_citation`。
 5. 合同中的"再分发/缓存期限/并发限制"条款需商务确认（见 §11）。
+
+### 3.7 探活实测记录（2026-12-27，真实 Token）
+
+| 项目 | 结果 |
+|---|---|
+| 端点 | `https://apim-gateway.pkulaw.com/mcp-law-agg/mcp`（综合检索 · 包含全部能力） |
+| `initialize` | HTTP 200，SSE；`serverInfo={"name":"pkulaw-search","version":"0.1.0"}`，`protocolVersion=2025-03-26`；**无 `Mcp-Session-Id`（无状态）** |
+| `notifications/initialized` | HTTP 202 |
+| `tools/list` | HTTP 200，**28 个工具**（18 个检索/溯源/核验/沿革类 + 5 个其他检索/反馈类 + 3 个积分类 + 4 个运营成长类；完整清单见 §3.2 与本文件同名工具列表） |
+| `list_entitlements`（0 分） | 16 个服务全部已开启；单价：精准查找法条 25、法律法规-关键词 25、司法案例-关键词 25、法规与法条沿革 75、行政执法/检察文书 75、法律法规-语义 125、司法案例-语义 125、法条识别与溯源 125、修正生成幻觉-法条 125、案号识别与溯源 125、法宝超链 125、法学期刊 125、法律智能检索 125；积分查询/问题反馈 0 |
+| `get_points_balance`（0 分） | 可用积分 **1000**，30 天内到期 1000（最近过期日 2027-01-01），账户状态正常 |
+| `get_law_article`（25 分） | 入参 `{"law_title":"中华人民共和国劳动合同法","article_number":"第三十九条"}` → 返回《中华人民共和国劳动合同法(2012修正)》第三十九条（现行有效）、施行日期 2013-07-01、条文全文、`gid=7ab5e7d605f859e6bdfb`、`https://www.pkulaw.com/chl/7ab5e7d605f859e6bdfb.html?way=mcp#tiao_39` |
+| `search_law_articles_by_keyword`（25 分） | 入参 `{"fulltext":"竞业限制 经济补偿"}` → "命中约 176 条法条。本页 5 条，最多 5 页，一次最多 50 条"；每条含《法规名》条号（时效，日期）+ 条文 + `gid` + 法宝链接；**同页混有"现行有效/废止或失效/已被修改"条目**——入库时必须按括号内时效映射 `validity`，失效条目不得进入检索（铁律②） |
+| 本次探活消耗 | 50 积分（2 次计费调用），余额 1000 为赠送额度、2027-01-01 到期，正式采集前需充值或控制调用量 |
+
+> 运维提示：`PKULAW_DAILY_CALL_BUDGET=40`（按 1000 积分 / 25 分每次的保守上限），批量采集（T-15 扩容）应先用关键词检索（25 分）而不是语义检索（125 分）；`verify_law_citations`/`recognize_law_citations`（125 分）只用于关键路径与抽样核验。
 
 ---
 
@@ -488,13 +507,13 @@ draft ──submit──▶ pending_review ──approve──▶ published ─�
 
 ```dotenv
 # ---- 北大法宝 MCP ----
-PKULAW_ENABLED=false
+PKULAW_ENABLED=true
 PKULAW_TOKEN=
 PKULAW_GATEWAY_BASE=https://apim-gateway.pkulaw.com
-PKULAW_ENDPOINTS_JSON=
+PKULAW_ENDPOINT=/mcp-law-agg/mcp
 PKULAW_TOOLS_JSON=
 PKULAW_TIMEOUT_SECONDS=20
-PKULAW_DAILY_CALL_BUDGET=500
+PKULAW_DAILY_CALL_BUDGET=40
 PKULAW_CACHE_TTL_SECONDS=604800
 PKULAW_SECRET_CASE_BLOCK=true
 ```

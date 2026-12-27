@@ -97,8 +97,9 @@
   - 交付：生产禁止静默回退 Mock 向量（显式告警/失败标记）；embedding 变更重建脚本与校验；本地/生产配置对齐
   - 验收：失败注入触发告警；重建后检索回归通过
 
-- [ ] **T-15A 北大法宝 MCP 接入**（KB-04 溯源增强 / T-15 权威数据来源）`P1` `6d`
-  - 方案：`docs/upgrade/PLAN_KB_OPS_EVAL_PKULAW.md` §3（线路选型、能力映射、配置、预算缓存熔断、合规红线）
+- [~] **T-15A 北大法宝 MCP 接入**（KB-04 溯源增强 / T-15 权威数据来源）`P1` `6d`
+  - 方案：`docs/upgrade/PLAN_KB_OPS_EVAL_PKULAW.md` §3（线路选型、能力映射、配置、预算缓存熔断、合规红线、探活记录 §3.7）
+  - 进展（2026-12-27）：真实 Token 探活通过——聚合端点 `mcp-law-agg/mcp` 无状态、28 工具、16 服务全开；`get_law_article` / `search_law_articles_by_keyword` 返回结构确认；Token 已入 `.env`（600）与 WorkBuddy `mcp.json`（`pkulaw-search`，待点「信任」）；余额 1000 分（2027-01-01 到期），日预算 40 次
   - 交付：`pkulaw_client.py`（MCP Streamable HTTP 协议适配/工具发现/缓存/日预算/熔断/审计）、`pkulaw_ingest.py`（检索/取条/沿革 → 草稿 + `law_versions`）、引用外部二次核验开关
   - 验收：法规检索/精准取条/版本沿革/案例检索/法条核验五类能力探活通过；预算超限、401/402/429、超时、涉密拦截单测覆盖；网关不可用时显式失败并降级本地库
 
