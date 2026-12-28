@@ -59,18 +59,28 @@ async function tryRefresh(): Promise<boolean> {
   }
 }
 
-async function req<T = any>(method: string, path: string, data?: any, isRetry = false): Promise<T> {
+async function req<T = any>(method: string, path: string, data?: any, isRetry = false, netAttempt = 0): Promise<T> {
   if (!csrfToken) csrfToken = readCookie('zjl_csrf')
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   if (method !== 'GET') headers['X-Request-Nonce'] = crypto.randomUUID()
   if (method !== 'GET' && csrfToken) headers['X-CSRF-Token'] = csrfToken
 
-  const resp = await fetch(BASE + path, {
-    method,
-    headers,
-    credentials: 'include',
-    body: data !== undefined ? JSON.stringify(data) : undefined,
-  })
+  let resp: Response
+  try {
+    resp = await fetch(BASE + path, {
+      method,
+      headers,
+      credentials: 'include',
+      body: data !== undefined ? JSON.stringify(data) : undefined,
+    })
+  } catch {
+    // 弱网抖动：仅对幂等 GET 自动重试（最多 2 次，指数退避），写请求绝不盲目重发
+    if (method === 'GET' && netAttempt < 2) {
+      await new Promise(r => setTimeout(r, 400 * (netAttempt + 1)))
+      return req<T>(method, path, data, isRetry, netAttempt + 1)
+    }
+    throw new ApiError(0, '网络连接异常，请检查网络后点击重试', 'NETWORK_ERROR')
+  }
   const skipRefresh = path.startsWith('/auth/login') || path.startsWith('/auth/register') || path === '/auth/refresh'
   if (resp.status === 401 && !isRetry && !skipRefresh) {
     // 尝试用 httpOnly refresh cookie 续期后重试一次；失败才清登录态
@@ -81,6 +91,18 @@ async function req<T = any>(method: string, path: string, data?: any, isRetry = 
   if (!resp.ok) {
     if (resp.status === 401) clearAuth()
     throw new ApiError(resp.status, body.detail?.message || body.message || body.detail || '请求失败', body.detail?.code || body.code)
+  }
+  return body as T
+}
+
+export async function uploadFile<T = any>(path: string, form: FormData): Promise<T> {
+  if (!csrfToken) csrfToken = readCookie('zjl_csrf')
+  const headers: Record<string, string> = { 'X-Request-Nonce': crypto.randomUUID() }
+  if (csrfToken) headers['X-CSRF-Token'] = csrfToken
+  const resp = await fetch(BASE + path, { method: 'POST', headers, credentials: 'include', body: form })
+  const body = await resp.json().catch(() => ({}))
+  if (!resp.ok) {
+    throw new ApiError(resp.status, body.detail?.message || body.message || body.detail || '上传失败', body.detail?.code || body.code)
   }
   return body as T
 }

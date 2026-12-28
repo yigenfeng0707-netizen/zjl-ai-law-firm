@@ -10,7 +10,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.app.api.v1.deps import ensure_lawyer_approved, require_perms
-from backend.app.core.utils import DomainError, gen_id
+from backend.app.audit.service import write_audit
+from backend.app.core.utils import DomainError, PermissionDeniedError, gen_id
 from backend.app.db.session import get_db
 from backend.app.models import AgentRun, Case, User
 
@@ -123,13 +124,29 @@ def queue(user: User = Depends(require_perms("case:approve")), db: Session = Dep
 
 
 @router.get("/workbench/cases/{case_id}", summary="案件详情聚合（事实/时间轴/风险/草稿/溯源/门禁报告）")
-def case_detail(case_id: str, user: User = Depends(require_perms("case:read")), db: Session = Depends(get_db)):
+def case_detail(
+    case_id: str, request: Request, user: User = Depends(require_perms("case:read")), db: Session = Depends(get_db)
+):
+    from backend.app.rbac.service import can_access_case
+
     case = db.get(Case, case_id)
     if not case:
-        # 兼容客户端按案件编号（ZJL-WB-xxx）查询
+        # 兼容按案件编号查询（同样强制行级权限校验）
         case = db.execute(select(Case).where(Case.case_no == case_id)).scalar_one_or_none()
     if not case:
         raise DomainError("案件不存在", code="CASE_NOT_FOUND")
+    if not can_access_case(db, user, case.id):
+        write_audit(
+            db,
+            trace_id=getattr(request.state, "trace_id", ""),
+            actor_id=user.id,
+            action="CASE_ACCESS_DENIED",
+            resource_type="case",
+            resource_id=case.id,
+            result="denied",
+        )
+        db.commit()
+        raise PermissionDeniedError("无权访问该案件")
     detail = {
         "case_id": case.id,
         "case_no": case.case_no,

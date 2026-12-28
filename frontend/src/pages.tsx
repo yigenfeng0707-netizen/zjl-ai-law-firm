@@ -18,12 +18,14 @@ export function Header() {
   const [canKb, setCanKb] = useState(false)
   const [canDigital, setCanDigital] = useState(false)
   const [canOps, setCanOps] = useState(false)
+  const [clientOnly, setClientOnly] = useState(false)
   const [unread, setUnread] = useState(0)
   useEffect(() => {
-    if (!isLoggedIn()) { setCanKb(false); setCanDigital(false); setCanOps(false); return }
+    if (!isLoggedIn()) { setCanKb(false); setCanDigital(false); setCanOps(false); setClientOnly(false); return }
     api.get<{ roles?: string[] }>('/auth/me')
       .then(m => {
         const roles = m.roles || []
+        setClientOnly(roles.length > 0 && roles.every(r => r === 'client'))
         setCanKb(roles.some(r => ['admin', 'super_admin', 'managing_partner'].includes(r)))
         setCanDigital(roles.some(r => ['admin', 'super_admin', 'managing_partner', 'lawyer', 'paralegal'].includes(r)))
         setCanOps(roles.some(r => ['admin', 'super_admin', 'managing_partner', 'finance', 'qa', 'compliance'].includes(r)))
@@ -44,18 +46,27 @@ export function Header() {
   }, [])
   return (
     <header className="topbar">
-      <span className="brand">紫荆莲 AI 律所 · 律师工作台</span>
-      <nav>
-        <Link to="/cases">案件列表</Link>
-        <Link to="/queue">待办审批</Link>
-        <Link to="/review">律师复核</Link>
-        <Link to="/crm">CRM</Link>
-        <Link to="/pay">支付</Link>
-        <Link to="/tools">工具箱</Link>
-        <Link to="/progress">客户端查询</Link>
-        <Link to="/legal">协议与隐私</Link>
-        {canDigital && <Link to="/digital-staff">AI 律师助理</Link>}
-        {canKb && <Link to="/admin/kb">知识运营</Link>}
+      <span className="brand">紫荆莲 AI 律所 · {clientOnly ? '客户门户' : '律师工作台'}</span>
+      <nav aria-label="主导航">
+        {clientOnly ? (
+          <>
+            <Link to="/portal">我的案件</Link>
+            <Link to="/legal">协议与隐私</Link>
+          </>
+        ) : (
+          <>
+            <Link to="/cases">案件列表</Link>
+            <Link to="/evidence">材料入卷</Link>
+            <Link to="/queue">待办审批</Link>
+            <Link to="/review">律师复核</Link>
+            <Link to="/crm">CRM</Link>
+            <Link to="/pay">支付</Link>
+            <Link to="/tools">工具箱</Link>
+            <Link to="/legal">协议与隐私</Link>
+            {canDigital && <Link to="/digital-staff">AI 律师助理</Link>}
+            {canKb && <Link to="/admin/kb">知识运营</Link>}
+          </>
+        )}
         <Link to="/notifications">
           通知中心{unread > 0 && <span className="badge" style={{ background: '#dc2626', marginLeft: 4 }}>{unread > 99 ? '99+' : unread}</span>}
         </Link>
@@ -87,10 +98,16 @@ export function Login() {
 
   useEffect(() => { if (isLoggedIn()) nav('/cases') })
 
-  const saveAuth = (b: { access_token: string; refresh_token: string; csrf_token: string }) => {
+  const saveAuth = async (b: { access_token: string; refresh_token: string; csrf_token: string }) => {
     // 必须走 setAuth：同步 api.ts 模块变量，否则 isLoggedIn() 仍为 false，Guard 会踢回 /login
     setAuth(b.access_token, b.refresh_token, b.csrf_token)
-    nav('/cases')
+    try {
+      const me = await api.get<{ roles?: string[] }>('/auth/me')
+      const roles = me.roles || []
+      nav(roles.length > 0 && roles.every(r => r === 'client') ? '/portal' : '/cases')
+    } catch {
+      nav('/cases')
+    }
   }
 
   const submit = async (e: React.FormEvent) => {
@@ -102,7 +119,7 @@ export function Login() {
         const payload: any = { username, password }
         if (needMfa && mfaCode.trim()) payload.mfa_code = mfaCode.trim()
         const b = await api.post('/auth/login', payload)
-        saveAuth(b)
+        await saveAuth(b)
       } else {
         if (!/^\S+@\S+\.\S+$/.test(email)) { setErr('请输入正确的邮箱地址'); return }
         if (licenseNo.trim().length < 6) { setErr('请输入正确的执业证号'); return }
@@ -110,7 +127,7 @@ export function Login() {
         const b = await api.post('/auth/register', {
           email, password, license_no: licenseNo.trim(), role_codes: ['lawyer'],
         })
-        saveAuth(b)
+        await saveAuth(b)
       }
     } catch (e: any) {
       if (e.code === 'MFA_REQUIRED' || e.code === 'MFA_INVALID') {
@@ -126,34 +143,43 @@ export function Login() {
 
   return (
     <div className="center">
-      <form className="card login" onSubmit={submit}>
+      <form className="card login" onSubmit={submit} aria-label={mode === 'login' ? '登录表单' : '律师注册表单'}>
         {mode === 'login' ? (
           <>
-            <h2>律师工作台登录</h2>
-            <input placeholder="用户名 / 邮箱" value={username} onChange={e => setUsername(e.target.value)} />
-            <input placeholder="密码" type="password" value={password} onChange={e => setPassword(e.target.value)} />
+            <h2>紫荆莲工作台登录（律师 / 客户）</h2>
+            <label htmlFor="login-username">用户名 / 邮箱</label>
+            <input id="login-username" placeholder="用户名 / 邮箱" autoComplete="username" value={username} onChange={e => setUsername(e.target.value)} />
+            <label htmlFor="login-password">密码</label>
+            <input id="login-password" placeholder="密码" type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} />
             {needMfa && (
-              <input
-                placeholder="6 位动态码 / 一次性恢复码"
-                value={mfaCode}
-                onChange={e => setMfaCode(e.target.value)}
-                autoComplete="one-time-code"
-              />
+              <>
+                <label htmlFor="login-mfa">动态码 / 恢复码</label>
+                <input
+                  id="login-mfa"
+                  placeholder="6 位动态码 / 一次性恢复码"
+                  value={mfaCode}
+                  onChange={e => setMfaCode(e.target.value)}
+                  autoComplete="one-time-code"
+                />
+              </>
             )}
-            {err && <p className="error">{err}</p>}
-            <button type="submit" disabled={busy}>登录</button>
+            {err && <p className="error" role="alert">{err}</p>}
+            <button type="submit" disabled={busy}>{busy ? '登录中…' : '登录'}</button>
             <p className="hint">
               执业律师没有账号？{' '}
-              <a href="#" onClick={e => { e.preventDefault(); setErr(''); setMode('register') }}>律师注册</a>
+              <button type="button" className="link" onClick={() => { setErr(''); setMode('register') }}>律师注册</button>
               {' · '}<Link to="/legal">服务协议与隐私政策</Link>
             </p>
           </>
         ) : <>
           <h2>律师注册</h2>
-          <input placeholder="邮箱（作为登录账号）" value={email} onChange={e => setEmail(e.target.value)} />
-          <input placeholder="执业证号" value={licenseNo} onChange={e => setLicenseNo(e.target.value)} />
-          <input placeholder="密码（至少 8 位）" type="password" value={password} onChange={e => setPassword(e.target.value)} />
-          {err && <p className="error">{err}</p>}
+          <label htmlFor="reg-email">邮箱（作为登录账号）</label>
+          <input id="reg-email" placeholder="邮箱（作为登录账号）" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} />
+          <label htmlFor="reg-license">执业证号</label>
+          <input id="reg-license" placeholder="执业证号" value={licenseNo} onChange={e => setLicenseNo(e.target.value)} />
+          <label htmlFor="reg-password">密码（至少 8 位）</label>
+          <input id="reg-password" placeholder="密码（至少 8 位）" type="password" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} />
+          {err && <p className="error" role="alert">{err}</p>}
           <button type="submit" disabled={busy}>{busy ? '注册中…' : '注册并登录'}</button>
           <p className="hint">
             已有账号？{' '}

@@ -186,6 +186,14 @@ def health_check() -> dict:
     return {"status": "ok"}
 
 
+@celery_app.task(name="worker.tasks.process_evidence_ingest", max_retries=0)
+def process_evidence_ingest(evidence_id: str, trace_id: str = "") -> dict:
+    """R3-02 上传入卷流水线（重试由用户在 API 显式触发，失败状态持久化于 evidence_items）"""
+    from backend.app.evidence.service import run_evidence_pipeline
+
+    return run_evidence_pipeline(evidence_id, trace_id)
+
+
 def _emit_pipeline_notifications(case_id: str, summary: str, result: dict, trace_id: str) -> None:
     """编排终态触发 UX-03 通知：待审 / 门禁失败降级 / 任务完成"""
     try:

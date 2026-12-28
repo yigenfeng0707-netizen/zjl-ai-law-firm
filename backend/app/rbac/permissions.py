@@ -56,6 +56,8 @@ PERMISSION_CODES: dict[str, str] = {
     "kb:publish": "发布知识版本、回滚模板与重建向量",
     # V3.0 数字员工（AI 律师助理；仅内部辅助，不授予终审/交付/签章权限）
     "digital_staff:use": "使用 AI 律师助理（数字员工）",
+    # R3-04 客户门户（仅 client 角色；与内部案件成员权限隔离）
+    "portal:access": "访问客户门户",
 }
 
 # ================= 9 大角色权限矩阵 =================
@@ -160,6 +162,7 @@ ROLE_PERMISSIONS: dict[RoleEnum, list[str]] = {
     RoleEnum.CLIENT: [
         "case:read",  # 仅限本人案件（行级权限强制约束）
         "draft:read",  # 仅限已交付文书
+        "portal:access",  # R3-04 客户门户（按 ClientPortalAccount 绑定过滤，不复用内部成员关系）
     ],
 }
 

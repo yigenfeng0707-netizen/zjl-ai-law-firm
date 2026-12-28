@@ -23,12 +23,14 @@ from backend.app.api.v1 import (
     doc_workbench,
     documents,
     esign,
+    evidence,
     health,
     kb_admin,
     notifications,
     observability,
     ocr,
     payment,
+    portal,
     privacy,
     workbench,
 )
@@ -103,6 +105,8 @@ def create_app() -> FastAPI:
     app.include_router(notifications.router, prefix=api_prefix)
     app.include_router(doc_workbench.router, prefix=api_prefix)
     app.include_router(observability.router, prefix=api_prefix)
+    app.include_router(evidence.router, prefix=api_prefix)
+    app.include_router(portal.router, prefix=api_prefix)
 
     # OpenTelemetry（R3-06 OBS-01）
     setup_tracing(settings)
@@ -141,9 +145,18 @@ def create_app() -> FastAPI:
             "EMAIL_DELIVERY_NOT_FOUND",
             "ANNOTATION_NOT_FOUND",
             "SUGGESTION_NOT_FOUND",
+            "DOC_NOT_FOUND",
+            "EVIDENCE_NOT_FOUND",
+            "PORTAL_CASE_NOT_FOUND",
+            "PORTAL_DOC_NOT_FOUND",
         ):
             status = 404
-        elif exc.code in ("VERSION_CONFLICT", "ANCHOR_STALE", "SUGGESTION_ALREADY_DECIDED"):
+        elif exc.code in (
+            "VERSION_CONFLICT",
+            "ANCHOR_STALE",
+            "SUGGESTION_ALREADY_DECIDED",
+            "EVIDENCE_RETRY_STATE_INVALID",
+        ):
             status = 409
         return _JSON(status_code=status, content={"code": exc.code, "message": exc.message})
 

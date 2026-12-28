@@ -109,6 +109,29 @@ button.link { background: none; border: none; color: #1e3a5f; cursor: pointer; p
 button.link:hover { text-decoration: underline; }
 button.link.active { font-weight: 700; color: #1e3a5f; border-bottom: 2px solid #1e3a5f; }
 
+/* 键盘可达与无障碍：清晰的焦点轮廓、跳转链接 */
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible {
+  outline: 3px solid #2563eb;
+  outline-offset: 2px;
+}
+.card label { display: block; font-weight: 600; margin-top: 8px; font-size: 13px; }
+.card label + input, .card label + select, .card label + textarea { margin-top: 4px; }
+.button-inline {
+  background: #1e3a5f; color: #fff; border: none; border-radius: 6px;
+  padding: 6px 12px; cursor: pointer; font-size: 13px;
+}
+.button-inline.secondary { background: #475569; }
+.button-inline:hover { background: #2c5282; }
+.button-link { background: #1e3a5f; color: #fff; padding: 8px 14px; border-radius: 6px; text-decoration: none; font-size: 13px; }
+.skeleton { color: #475569; background: linear-gradient(90deg, #f8fafc, #e2e8f0, #f8fafc); }
+.portal-steps {
+  list-style: none; padding: 0; margin: 12px 0 0;
+  display: flex; flex-wrap: wrap; gap: 6px;
+}
+.portal-steps li { padding: 6px 10px; border-radius: 6px; font-size: 12px; }
+.topbar .link { color: #e2e8f0; text-decoration: underline; padding: 6px 8px; border-radius: 4px; }
+.login button.link { background: none; border: none; color: #1e3a5f; cursor: pointer; font-size: inherit; padding: 2px 4px; }
+
 /* 表单行内控件：按钮不压缩、下拉自适应 */
 .card .row button { flex-shrink: 0; white-space: nowrap; }
 .card .row select { width: auto; flex: 1 1 120px; min-width: 0; }

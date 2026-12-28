@@ -144,9 +144,10 @@ export function CaseDetail() {
         )}
         {d.delivery && <p className="hint">已交付：{d.delivery.delivery_id}（终审人 {d.delivery.reviewer_id}）</p>}
 
-        <div style={{ margin: '8px 0 12px' }}>
+        <div className="row" style={{ margin: '8px 0 12px', flexWrap: 'wrap' }}>
           <a href={`/doc-workbench?case_id=${d.case_id}`} style={{ background: '#1e3a5f', color: '#fff', padding: '6px 14px', borderRadius: 6, textDecoration: 'none', fontSize: 13 }}>进入文书工作台</a>
-          <span className="muted small" style={{ marginLeft: 10 }}>改稿 / 批注 / AI建议采纳 / 版本 diff / 终审哈希绑定</span>
+          <a href={`/cases/${d.case_id}/evidence`} style={{ background: '#166534', color: '#fff', padding: '6px 14px', borderRadius: 6, textDecoration: 'none', fontSize: 13 }}>材料上传入卷</a>
+          <span className="muted small">改稿 / 批注 / 终审哈希绑定 / PDF与图片 OCR 入卷</span>
         </div>
         <div className="tabs">
           {([['facts', '事实时间轴'], ['risks', '风险清单'], ['research', '检索与溯源'], ['draft', 'AI 草稿'], ['gate', '门禁报告']] as const).map(([k, label]) => (

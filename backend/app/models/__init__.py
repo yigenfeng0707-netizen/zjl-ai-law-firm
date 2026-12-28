@@ -964,6 +964,57 @@ class DocumentSuggestion(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
+# ================= R3-02 上传入卷与证据清单 =================
+
+
+class EvidenceItem(TimestampMixin, Base):
+    """证据清单条目：关联案件与 CaseDocument，记录 OCR 进度/置信度/结构化结果与重试"""
+
+    __tablename__ = "evidence_items"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: gen_id("evd_"))
+    case_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("cases.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    document_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("case_documents.id", ondelete="CASCADE"), unique=True, nullable=False
+    )
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    evidence_type: Mapped[str] = mapped_column(String(32), default="书证材料", nullable=False)
+    # pending / processing / completed / needs_review / failed
+    status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False, index=True)
+    progress: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    confidence: Mapped[float | None] = mapped_column(sa_types.Float, nullable=True)
+    needs_review: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    structured_json: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON 字符串（SQLite/PG 通用）
+    page_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    ocr_provider: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_by: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
+# ================= R3-04 客户门户绑定 =================
+
+
+class ClientPortalAccount(Base):
+    """客户门户账号绑定：独立 client 角色用户 ↔ 客户档案（不复用内部 case_members）"""
+
+    __tablename__ = "client_portal_accounts"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: gen_id("cpa_"))
+    user_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    client_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("clients.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    created_by: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (UniqueConstraint("user_id", "client_id", name="uq_portal_user_client"),)
+
+
 # ================= 模型迁移说明 =================
 # 初始迁移由 alembic 生成；pgvector 类型与 INSERT ONLY 触发器在迁移中处理
 # （保证 SQLite 单测环境可降级运行）
