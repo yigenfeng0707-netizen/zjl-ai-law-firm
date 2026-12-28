@@ -729,6 +729,39 @@ class FollowupRecord(Base):
     recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
+# ================= V3.0 数字员工（AI 律师助理，内部受控） =================
+
+
+class DigitalStaffSession(TimestampMixin, Base):
+    """数字员工会话（绑定案件与创建人；仅内部受控辅助，不产生交付终态）"""
+
+    __tablename__ = "digital_staff_sessions"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: gen_id("dss_"))
+    role_code: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    case_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    created_by: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(16), default="active", nullable=False, index=True)
+    trace_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    handoff_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+
+class DigitalStaffMessage(Base):
+    """数字员工消息（用户/助手；结果、引用、模型元数据分列留痕）"""
+
+    __tablename__ = "digital_staff_messages"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: gen_id("dsm_"))
+    session_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    role: Mapped[str] = mapped_column(String(16), nullable=False)  # user / assistant
+    content: Mapped[str | None] = mapped_column(Text, nullable=True)
+    result_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    citations_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    model_meta_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    escalated: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
 # ================= 模型迁移说明 =================
 # 初始迁移由 alembic 生成；pgvector 类型与 INSERT ONLY 触发器在迁移中处理
 # （保证 SQLite 单测环境可降级运行）

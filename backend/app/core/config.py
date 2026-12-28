@@ -96,6 +96,9 @@ class Settings(BaseSettings):
     rate_limit_per_minute: int = 120
     replay_window_seconds: int = 300
 
+    # ---- 数字员工（AI 律师助理，仅内部受控使用）----
+    digital_staff_enabled: bool = True  # 总开关；紧急停用可设 false
+
     # ---- 审计 ----
     audit_retention_days: int = 180
     audit_anchor_dir: str = "audit_anchors"  # 每日哈希链根锚定文件目录（可挂载到独立存储/WORM）

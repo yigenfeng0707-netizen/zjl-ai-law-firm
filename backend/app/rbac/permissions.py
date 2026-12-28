@@ -54,6 +54,8 @@ PERMISSION_CODES: dict[str, str] = {
     "kb:write": "新增/修订知识草稿与批量导入",
     "kb:review": "复核知识变更（通过/驳回/失效）",
     "kb:publish": "发布知识版本、回滚模板与重建向量",
+    # V3.0 数字员工（AI 律师助理；仅内部辅助，不授予终审/交付/签章权限）
+    "digital_staff:use": "使用 AI 律师助理（数字员工）",
 }
 
 # ================= 9 大角色权限矩阵 =================
@@ -73,6 +75,7 @@ ROLE_PERMISSIONS: dict[RoleEnum, list[str]] = {
         "compliance:review",
         "crm:read",
         "payment:read",
+        "digital_staff:use",
         "ocr:read",
         "kb:read",
         "kb:write",
@@ -100,6 +103,7 @@ ROLE_PERMISSIONS: dict[RoleEnum, list[str]] = {
         "kb:read",
         "kb:review",
         "kb:publish",
+        "digital_staff:use",
     ],
     RoleEnum.LAWYER: [
         "case:read",
@@ -116,6 +120,7 @@ ROLE_PERMISSIONS: dict[RoleEnum, list[str]] = {
         "payment:read",
         "esign:seal",
         "ocr:read",
+        "digital_staff:use",
     ],
     RoleEnum.PARALEGAL: [
         "case:read",
@@ -126,6 +131,7 @@ ROLE_PERMISSIONS: dict[RoleEnum, list[str]] = {
         "crm:write",
         "crm:followup",
         "ocr:read",
+        "digital_staff:use",
     ],
     RoleEnum.FINANCE: [
         "finance:read",
