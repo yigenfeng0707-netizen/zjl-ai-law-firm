@@ -6,7 +6,7 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
-from backend.app.knowledge import seed  # noqa: E402
+from backend.app.knowledge import seed, verify_rollout  # noqa: E402
 from backend.app.knowledge.data.ontology_extra import ONTOLOGY_EXTRA, ONTOLOGY_RELATIONS_EXTRA  # noqa: E402
 from backend.app.knowledge.data.risk_rules_extra import RISK_RULES_EXTRA  # noqa: E402
 from backend.app.knowledge.data.templates_extra import DISCLAIMER, TEMPLATES_EXTRA  # noqa: E402
@@ -107,6 +107,99 @@ class TestExpansionData:
         assert len(effective_names) >= 100
         assert all(i["validity"] == "amended" for i in seed.ALL_LAWS if "（1982年）" in i["law_name"])
         assert len(seed.ALL_PRECEDENTS) >= 50
+
+
+class TestCommercialSourceDraftPolicy:
+    """V3.0 LAW-01：商业数据源采集条目默认只入草稿区，官方/人工基线直接发布。"""
+
+    def test_source_classification(self):
+        assert seed.is_commercial_source({"source": "北大法宝"}) is True
+        assert seed.is_commercial_source({"source_url": "https://www.pkulaw.com/chl/x.html"}) is True
+        assert (
+            seed.is_commercial_source({"source": "国家法律法规数据库", "source_url": "https://flk.npc.gov.cn/x"})
+            is False
+        )
+        assert seed.is_commercial_source({"source": "全国人民代表大会公报"}) is False
+
+    def test_commercial_draft_flag_controls_new_row_status(self, db, monkeypatch):
+        official = {
+            "law_name": "中华人民共和国测试官方基线法",
+            "article_no": "第一条",
+            "content": "官方基线测试条文。",
+            "source": "国家法律法规数据库",
+            "source_url": "https://flk.npc.gov.cn/x",
+        }
+        commercial = {
+            "law_name": "中华人民共和国测试商业采集法",
+            "article_no": "第一条",
+            "content": "商业采集测试条文。",
+            "source": "北大法宝",
+            "source_url": "https://www.pkulaw.com/chl/x.html",
+        }
+        precedent_official = {
+            "case_no": "测试案例-人工基线",
+            "title": "人工基线案例",
+            "court": "最高人民法院",
+            "summary": "人工基线摘要",
+        }
+        precedent_commercial = {
+            "case_no": "测试案例-商业采集",
+            "title": "商业采集案例",
+            "court": "最高人民法院",
+            "summary": "商业采集摘要",
+            "source_url": "https://www.pkulaw.com/pfnl/x.html",
+        }
+        monkeypatch.setattr(seed, "ALL_LAWS", [official, commercial])
+        monkeypatch.setattr(seed, "ALL_PRECEDENTS", [precedent_official, precedent_commercial])
+
+        seed.seed_knowledge(db, only="laws,precedents", commercial_as_draft=True)
+        assert db.query(LawArticle).filter_by(law_name=official["law_name"]).one().status == "published"
+        assert db.query(LawArticle).filter_by(law_name=commercial["law_name"]).one().status == "draft"
+        assert db.query(Precedent).filter_by(case_no=precedent_official["case_no"]).one().status == "published"
+        assert db.query(Precedent).filter_by(case_no=precedent_commercial["case_no"]).one().status == "draft"
+
+        # 关闭开关时（默认兼容旧行为）新条目按 published 写入
+        db.query(LawArticle).delete()
+        db.query(Precedent).delete()
+        db.query(KbChunk).delete()
+        db.commit()
+        seed.seed_knowledge(db, only="laws,precedents", commercial_as_draft=False)
+        assert db.query(LawArticle).filter_by(law_name=commercial["law_name"]).one().status == "published"
+        assert db.query(Precedent).filter_by(case_no=precedent_commercial["case_no"]).one().status == "published"
+
+
+class TestVerifyRollout:
+    def test_report_counts_and_citation_sample(self, db, monkeypatch):
+        official = {
+            "law_name": "中华人民共和国测试官方基线法",
+            "article_no": "第一条",
+            "content": "官方基线测试条文。",
+            "validity": "effective",
+            "source": "国家法律法规数据库",
+            "source_url": "https://flk.npc.gov.cn/x",
+        }
+        draft_law = {
+            "law_name": "中华人民共和国测试商业采集法",
+            "article_no": "第一条",
+            "content": "商业采集测试条文。",
+            "validity": "effective",
+            "source": "北大法宝",
+            "source_url": "https://www.pkulaw.com/chl/x.html",
+        }
+        monkeypatch.setattr(seed, "ALL_LAWS", [official, draft_law])
+        seed.seed_knowledge(db, only="laws", commercial_as_draft=True)
+        monkeypatch.setattr(verify_rollout, "get_session_sync", lambda: db)
+        monkeypatch.setattr(db, "close", lambda: None)
+
+        report = verify_rollout.collect_report(sample_size=1)
+        assert report["counts"]["effective_laws"] == 1
+        assert report["counts"]["draft_or_unpublished_laws"] == 1
+        assert report["counts"]["distinct_effective_laws"] == 1
+        assert report["citation_sample_size"] == 1
+        assert report["citation_all_ok"] is True
+        # 小样本未达规模阈值，必须显式失败而不是假通过
+        assert report["passed"] is False
+        assert any("distinct_effective_laws" in f for f in report["failures"])
 
 
 class TestCaseSearchParser:

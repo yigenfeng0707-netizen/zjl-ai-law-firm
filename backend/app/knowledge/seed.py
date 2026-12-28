@@ -591,11 +591,24 @@ def _has_chunk(db: Session, source_type: str, source_id: str) -> bool:
     )
 
 
+def is_commercial_source(item: dict) -> bool:
+    """是否为商业数据库采集来源（北大法宝）；官方国家库与人工校对基线不算。"""
+    return item.get("source") == "北大法宝" or "pkulaw.com" in str(item.get("source_url") or "")
+
+
+def initial_publish_status(item: dict, commercial_as_draft: bool) -> str:
+    """V3.0 LAW-01：商业采集数据只入草稿区，经双人复核后才发布；官方/人工基线直接发布。"""
+    if commercial_as_draft and is_commercial_source(item):
+        return "draft"
+    return "published"
+
+
 def seed_knowledge(
     db: Session,
     *,
     only: str | None = None,
     rebuild_embeddings: bool = False,
+    commercial_as_draft: bool = False,
     batch: int = 32,
 ) -> dict:
     """幂等写入知识库种子数据并同步向量块。
@@ -658,7 +671,7 @@ def seed_knowledge(
                     law_name=item["law_name"],
                     article_no=item["article_no"],
                     fetched_at=_to_date(item.get("fetched_at")),
-                    status="published",
+                    status=initial_publish_status(item, commercial_as_draft),
                     updated_at=now,
                     **fields,
                 )
@@ -763,7 +776,7 @@ def seed_knowledge(
                 pre = Precedent(
                     case_no=item["case_no"],
                     version=item.get("version", "1.0"),
-                    status="published",
+                    status=initial_publish_status(item, commercial_as_draft),
                     updated_at=now,
                     **fields,
                 )
@@ -858,6 +871,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--dry-run", action="store_true", help="仅统计目标量，不写库")
     parser.add_argument("--rebuild-embeddings", action="store_true", help="强制重建全部向量块")
+    parser.add_argument(
+        "--commercial-draft",
+        action="store_true",
+        help="商业数据源（北大法宝）新条目只入草稿区（V3.0 LAW-01），复核后才参与推理",
+    )
     parser.add_argument("--batch", type=int, default=32)
     args = parser.parse_args(argv)
 
@@ -892,6 +910,7 @@ def main(argv: list[str] | None = None) -> int:
             db,
             only=args.only,
             rebuild_embeddings=args.rebuild_embeddings,
+            commercial_as_draft=args.commercial_draft,
             batch=args.batch,
         )
         print("seeded:", result)
