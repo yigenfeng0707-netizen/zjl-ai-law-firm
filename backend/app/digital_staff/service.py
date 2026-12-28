@@ -87,10 +87,18 @@ def run_role_workflow(
         if node in BANNED_WORKFLOW_NODES:
             raise DomainError(f"角色工作流包含禁止节点: {node}", code="DIGITAL_STAFF_NODE_FORBIDDEN")
 
-    keyword_hits = [kw for kw in role.escalation_keywords if kw and kw in message]
+    # 安全前置：提示注入检测（先于一切 Agent 调用；宁拦不错）
+    from backend.app.security.prompt_guard import detect_prompt_injection
+
     escalation_reason: str | None = None
-    if keyword_hits:
-        escalation_reason = f"命中强制转人工关键词：{', '.join(keyword_hits[:5])}"
+    injection_hits = detect_prompt_injection(message)
+    if injection_hits:
+        escalation_reason = f"检测到疑似提示注入指令（{','.join(injection_hits[:3])}），已拦截并转人工"
+
+    if not escalation_reason:
+        keyword_hits = [kw for kw in role.escalation_keywords if kw and kw in message]
+        if keyword_hits:
+            escalation_reason = f"命中强制转人工关键词：{', '.join(keyword_hits[:5])}"
 
     state: dict = {
         "case_id": case_id,

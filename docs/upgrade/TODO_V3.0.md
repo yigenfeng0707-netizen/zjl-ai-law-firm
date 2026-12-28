@@ -187,7 +187,7 @@
 
 > 状态：**有条件通过，仅内部辅助 D1–D3**；对外客户侧与 2D 数字人壳 D4 暂缓另行评审。不得挤占 R1/R2 主线。
 >
-> **2026-12-28 D1 后端进展**：已落地 `backend/app/digital_staff/`（3 角色注册表、白名单/禁止终态节点校验、受控工作流）、`backend/app/api/v1/digital_staff.py`（角色列表/会话/对话/人工接管）、迁移 `0008_digital_staff`、RBAC 权限 `digital_staff:use`、全局开关 `DIGITAL_STAFF_ENABLED`；强制转人工（关键词/强制人工/利冲/模型降级/检索空/引用违规/高风险）与审计留痕已覆盖；单测 5 条通过（含越权/转人工/会话）。D2 前端已完成代码：`frontend/src/digital-staff.tsx`（角色卡/职责边界/会话对话/引用与免责声明/转人工/会话记录）+ 受角色导航入口 `/digital-staff`；`npm run build` 通过（E2E 待接入）。
+> **2026-12-28 D1 后端进展**：已落地 `backend/app/digital_staff/`（3 角色注册表、白名单/禁止终态节点校验、受控工作流）、`backend/app/api/v1/digital_staff.py`（角色列表/会话/对话/人工接管）、迁移 `0008_digital_staff`、RBAC 权限 `digital_staff:use`、全局开关 `DIGITAL_STAFF_ENABLED`；强制转人工（关键词/强制人工/利冲/模型降级/检索空/引用违规/高风险）与审计留痕已覆盖；单测 5 条通过（含越权/转人工/会话）。D2 前端已完成代码：`frontend/src/digital-staff.tsx`（角色卡/职责边界/会话对话/引用与免责声明/转人工/会话记录）+ 受角色导航入口 `/digital-staff`；`npm run build` 通过（E2E 待接入）。D3 评测门禁已完成：`quality/eval_set/digital_staff_v1.jsonl`（13 条合成用例含 3 条注入）+ `quality/run_eval_digital_staff.py`（确定性路由离线门禁）；服务层新增提示注入前置拦截（先于 Agent 调用转人工）；本地实测 13/13：升级召回 100%、注入拦截 100%、意外升级 0、免责声明 100%、PII/承诺 0、溯源 100%，**RESULT: PASS**（G2 离线门槛；正式门禁需真实 LLM + 律师复核集）。全量单测 **223 passed**。
 
 | ID | 任务 | 优先级 | 估算 | 验收/门禁 |
 |---|---|---|---|---|
