@@ -45,6 +45,14 @@ def db(engine):
 
 
 @pytest.fixture(autouse=True)
+def _offline_embed(monkeypatch):
+    """单测离线确定性向量化，避免本地 .env 外部 embedding 端点拖慢/阻塞测试"""
+    from backend.app.knowledge import rag
+
+    monkeypatch.setattr(rag, "embed", rag.mock_embed)
+
+
+@pytest.fixture(autouse=True)
 def _clean_users(db):
     """每测清业务数据；保留内置角色/权限表（幂等种子，模块级 fixture 依赖）"""
     from backend.app.models import (

@@ -56,8 +56,8 @@ async function tryRefresh(): Promise<boolean> {
 async function req<T = any>(method: string, path: string, data?: any, isRetry = false): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   if (accessToken) headers.Authorization = `Bearer ${accessToken}`
-  if (data) headers['X-Request-Nonce'] = crypto.randomUUID()
-  if (data && csrfToken) headers['X-CSRF-Token'] = csrfToken
+  if (method !== 'GET') headers['X-Request-Nonce'] = crypto.randomUUID()
+  if (method !== 'GET' && csrfToken) headers['X-CSRF-Token'] = csrfToken
 
   const resp = await fetch(BASE + path, {
     method,
@@ -80,4 +80,5 @@ async function req<T = any>(method: string, path: string, data?: any, isRetry = 
 export const api = {
   get: <T = any>(path: string) => req<T>('GET', path),
   post: <T = any>(path: string, data?: any) => req<T>('POST', path, data),
+  put: <T = any>(path: string, data?: any) => req<T>('PUT', path, data),
 }

@@ -10,7 +10,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from backend.app.agents.base import AgentContext, BaseAgent
 from backend.app.agents.state import mark_done
@@ -50,9 +50,14 @@ class DraftAgent(BaseAgent):
         if not template_code:
             raise ValueError(f"不支持的文书类型: {doc_type}")
 
-        template = ctx.db.execute(select(DocTemplate).where(DocTemplate.code == template_code)).scalar_one_or_none()
+        template = ctx.db.execute(
+            select(DocTemplate).where(
+                DocTemplate.code == template_code,
+                or_(DocTemplate.status.is_(None), DocTemplate.status == "published"),
+            )
+        ).scalar_one_or_none()
         if not template:
-            raise ValueError(f"模板缺失: {template_code}")
+            raise ValueError(f"模板缺失或未发布: {template_code}")
 
         intake = state.get("intake_result") or {}
         fact = state.get("fact_result") or {}

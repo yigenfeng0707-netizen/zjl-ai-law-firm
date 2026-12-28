@@ -279,6 +279,37 @@ class TestPrecedentRuleAndBatch:
         finally:
             db.close()
 
+    def test_rule_and_template_repeal_and_self_repeal_forbidden(self, client, users):
+        he = _h(users["kb_editor"])
+        hr = _h(users["kb_reviewer"])
+        rule = {
+            "code": "RISK_KB_REPEAL_001",
+            "name": "待下线规则",
+            "rule_type": "contract",
+            "pattern": "测试",
+            "severity": "low",
+            "suggestion": "测试",
+        }
+        rid = client.post("/api/v1/admin/kb/rules", json=rule, headers=he()).json()["id"]
+        client.post(f"/api/v1/admin/kb/rules/{rid}/submit", headers=he())
+        client.post(f"/api/v1/admin/kb/rules/{rid}/review", json={"action": "approve"}, headers=hr())
+        rep = client.post(f"/api/v1/admin/kb/rules/{rid}/repeal", headers=hr())
+        assert rep.status_code == 200 and rep.json()["enabled"] is False
+
+        tpl = {"code": "TPL_REPEAL_TEST", "name": "待停用模板", "doc_type": "other", "body": "正文"}
+        tid = client.post("/api/v1/admin/kb/templates", json=tpl, headers=he()).json()["id"]
+        client.post(f"/api/v1/admin/kb/templates/{tid}/submit", headers=he())
+        client.post(f"/api/v1/admin/kb/templates/{tid}/review", json={"action": "approve"}, headers=hr())
+        trep = client.post(f"/api/v1/admin/kb/templates/{tid}/repeal", headers=hr())
+        assert trep.status_code == 200 and trep.json()["status"] == "deprecated"
+
+        # 编辑人本人（admin 兼具 kb:review）不得对自己的发布条目执行失效复核
+        lid = _create_law(client, he, "SELFREP")
+        client.post(f"/api/v1/admin/kb/laws/{lid}/submit", headers=he())
+        client.post(f"/api/v1/admin/kb/laws/{lid}/review", json={"action": "approve"}, headers=hr())
+        self_rep = client.post(f"/api/v1/admin/kb/laws/{lid}/repeal", headers=he())
+        assert self_rep.status_code == 403 and self_rep.json()["code"] == "SELF_REVIEW_FORBIDDEN"
+
     def test_batch_import_dry_run_and_commit(self, client, users):
         he = _h(users["kb_editor"])
         items = [

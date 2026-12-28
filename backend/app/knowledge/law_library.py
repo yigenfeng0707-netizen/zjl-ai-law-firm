@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from backend.app.core.utils import DomainError
@@ -102,8 +102,11 @@ class LawLibrary:
     # ---------- 检索（默认硬过滤失效条款） ----------
 
     def search(self, keyword: str, *, include_repealed: bool = False, limit: int = 20) -> list[LawArticle]:
-        """按法规名/条文内容检索。默认仅生效条款（铁律②）"""
-        stmt = select(LawArticle).where(LawArticle.content.contains(keyword) | LawArticle.law_name.contains(keyword))
+        """按法规名/条文内容检索。仅返回发布态条目，默认仅生效条款（铁律②）"""
+        stmt = select(LawArticle).where(
+            LawArticle.content.contains(keyword) | LawArticle.law_name.contains(keyword),
+            or_(LawArticle.status.is_(None), LawArticle.status == "published"),
+        )
         if not include_repealed:
             stmt = stmt.where(LawArticle.validity == "effective")
         stmt = stmt.limit(limit)
@@ -121,6 +124,17 @@ class LawLibrary:
         art = self.get(law_name, article_no)
         if art is None:
             return CitationCheck(law_name, article_no, False, None, None, None, False, "法条不存在于法规库")
+        if art.status not in (None, "published"):
+            return CitationCheck(
+                law_name,
+                article_no,
+                True,
+                art.validity,
+                art.content,
+                art.repealed_by,
+                False,
+                f"法条未处于发布状态（当前 {art.status}），不得用于正式引用",
+            )
         if art.validity != "effective":
             reason = f"法条已{art.validity}" + (f"（废止依据：{art.repealed_by}）" if art.repealed_by else "")
             return CitationCheck(law_name, article_no, True, art.validity, art.content, art.repealed_by, False, reason)

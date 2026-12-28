@@ -172,13 +172,33 @@ class KnowledgeRAG:
             return self._search_pg(qvec, source_types, top_k, min_score, include_repealed)
         return self._search_memory(qvec, source_types, top_k, min_score, include_repealed)
 
+    # 草稿/待复核/已下线来源不得通过残留 kb_chunks 泄露进检索结果
+    _PG_SEARCH_SQL = """
+        SELECT id, source_type, source_id, chunk_text, validity,
+               1 - (embedding <=> CAST(:qv AS vector)) AS score
+        FROM kb_chunks
+        WHERE (:inc_repealed OR validity = 'effective')
+        AND (
+            source_type NOT IN ('law', 'precedent', 'risk_rule')
+            OR (source_type = 'law' AND EXISTS (
+                SELECT 1 FROM law_articles t WHERE t.id = source_id
+                AND COALESCE(t.status, 'published') = 'published'
+                AND (:inc_repealed OR t.validity = 'effective')
+            ))
+            OR (source_type = 'precedent' AND EXISTS (
+                SELECT 1 FROM precedents t WHERE t.id = source_id
+                AND COALESCE(t.status, 'published') = 'published'
+                AND (:inc_repealed OR t.validity = 'effective')
+            ))
+            OR (source_type = 'risk_rule' AND EXISTS (
+                SELECT 1 FROM risk_rules t WHERE t.id = source_id
+                AND COALESCE(t.status, 'published') = 'published' AND t.enabled = TRUE
+            ))
+        )
+    """
+
     def _search_pg(self, qvec, source_types, top_k, min_score, include_repealed) -> list[KBHit]:
-        sql = """
-            SELECT id, source_type, source_id, chunk_text, validity,
-                   1 - (embedding <=> CAST(:qv AS vector)) AS score
-            FROM kb_chunks
-            WHERE (:inc_repealed OR validity = 'effective')
-        """
+        sql = self._PG_SEARCH_SQL
         params: dict = {"qv": json.dumps(qvec), "inc_repealed": include_repealed}
         if source_types:
             sql += " AND source_type = ANY(:sts)"
@@ -188,14 +208,45 @@ class KnowledgeRAG:
         rows = self.db.execute(text(sql), params).fetchall()
         return [KBHit(r[0], r[1], r[2], r[3], float(r[5]), r[4]) for r in rows if float(r[5]) >= min_score]
 
+    def _source_states(self) -> dict[str, dict[str, tuple]]:
+        return {
+            "law": {
+                r[0]: (r[1] or "published", r[2])
+                for r in self.db.execute(text("SELECT id, status, validity FROM law_articles")).fetchall()
+            },
+            "precedent": {
+                r[0]: (r[1] or "published", r[2])
+                for r in self.db.execute(text("SELECT id, status, validity FROM precedents")).fetchall()
+            },
+            "risk_rule": {
+                r[0]: (r[1] or "published", bool(r[2]))
+                for r in self.db.execute(text("SELECT id, status, enabled FROM risk_rules")).fetchall()
+            },
+        }
+
+    def _source_visible(
+        self, source_type: str, source_id: str, states: dict[str, dict[str, tuple]], inc_rep: bool
+    ) -> bool:
+        if source_type not in states:
+            return True
+        state = states[source_type].get(source_id)
+        if state is None or state[0] != "published":
+            return False
+        if source_type in ("law", "precedent"):
+            return inc_rep or state[1] == "effective"
+        return bool(state[1])  # risk_rule.enabled
+
     def _search_memory(self, qvec, source_types, top_k, min_score, include_repealed) -> list[KBHit]:
         stmt = text("SELECT id, source_type, source_id, chunk_text, embedding, validity FROM kb_chunks")
         rows = self.db.execute(stmt).fetchall()
+        states = self._source_states()
         hits = []
         for r in rows:
             if source_types and r[1] not in source_types:
                 continue
             if not include_repealed and r[5] != "effective":
+                continue
+            if not self._source_visible(r[1], r[2], states, include_repealed):
                 continue
             try:
                 vec = r[4] if isinstance(r[4], list) else json.loads(r[4])

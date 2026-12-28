@@ -260,8 +260,15 @@ def _apply_fields(obj, entity_type: str, clean: dict) -> None:
     }
     for k, v in clean.items():
         if k in allowed and hasattr(obj, k):
-            if k in ("publish_date", "effective_date", "repeal_date", "fetched_at") and isinstance(v, str):
-                v = datetime.fromisoformat(v.replace("Z", "+00:00"))
+            if k in ("publish_date", "effective_date", "repeal_date", "fetched_at"):
+                if v in (None, ""):
+                    v = None
+                elif isinstance(v, str):
+                    v = datetime.fromisoformat(v.replace("Z", "+00:00"))
+            elif k in ("required_fields", "keywords") and isinstance(v, (list, dict)):
+                v = json.dumps(v, ensure_ascii=False)
+            elif k == "law_code" and isinstance(v, str):
+                v = v[:64] or str(clean.get("law_name") or "")[:64]
             setattr(obj, k, v)
 
 
@@ -437,6 +444,7 @@ def _review(
 
 def _repeal(db: Session, entity_type: str, obj, user: User, trace_id: str, repealed_by: str = "") -> None:
     _transition(obj, "deprecated")
+    _assert_not_self_review(obj, user)
     before = _snapshot(entity_type, obj)
     obj.status = "deprecated"
     obj.reviewed_by = user.id
@@ -444,6 +452,8 @@ def _repeal(db: Session, entity_type: str, obj, user: User, trace_id: str, repea
     obj.updated_at = utcnow()
     if entity_type in ("law", "precedent"):
         obj.validity = "repealed"
+    if hasattr(obj, "enabled"):
+        obj.enabled = False
     if entity_type == "law":
         obj.repeal_date = utcnow()
         if repealed_by:
@@ -868,6 +878,15 @@ def review_rule(
     return res
 
 
+@router.post("/rules/{entity_id}/repeal", summary="风险规则下线（同时禁用 enabled）")
+def repeal_rule(
+    entity_id: str, request: Request, db: Session = Depends(get_db), user: User = Depends(require_perms("kb:review"))
+):
+    _repeal(db, "rule", _get_entity(db, "rule", entity_id), user, getattr(request.state, "trace_id", ""))
+    db.commit()
+    return {"id": entity_id, "status": "deprecated", "enabled": False}
+
+
 # ---- 模板（版本发布与回滚） ----
 
 
@@ -963,6 +982,15 @@ def review_template(
     )
     db.commit()
     return res
+
+
+@router.post("/templates/{entity_id}/repeal", summary="模板停用")
+def repeal_template(
+    entity_id: str, request: Request, db: Session = Depends(get_db), user: User = Depends(require_perms("kb:review"))
+):
+    _repeal(db, "template", _get_entity(db, "template", entity_id), user, getattr(request.state, "trace_id", ""))
+    db.commit()
+    return {"id": entity_id, "status": "deprecated"}
 
 
 @router.post("/templates/{entity_id}/publish", summary="模板发布新版本（双人复核）")

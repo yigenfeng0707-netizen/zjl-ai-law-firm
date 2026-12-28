@@ -183,7 +183,8 @@ def parse_law_article(text: str) -> dict[str, Any]:
 
 _SEARCH_TOTAL_RE = re.compile(r"命中约\s*(\d+)\s*条")
 _ITEM_HEADER_RE = re.compile(
-    r"^-\s*《(?P<title>.+?)》第(?P<no>[零一二三四五六七八九十百千0-9]+)条(?:之[零一二三四五六七八九十]+)?"
+    r"^-\s*《(?P<title>.+?)》第(?P<no>[零一二三四五六七八九十百千0-9]+)条"
+    r"(?P<sub>之[零一二三四五六七八九十]+)?"
     r"（(?P<validity>[^，）]+)(?:，\s*(?P<date>\d{4}-\d{2}-\d{2}))?）\s*$"
 )
 
@@ -224,7 +225,7 @@ def parse_law_article_search(text: str) -> dict[str, Any]:
                 "law_name": law_name,
                 "version": version,
                 "law_title_raw": m_item.group("title"),
-                "article_no": normalize_article_no(f"第{m_item.group('no')}条"),
+                "article_no": normalize_article_no(f"第{m_item.group('no')}条{m_item.group('sub') or ''}"),
                 "content": "",
                 "validity": map_validity(raw_validity),
                 "raw_validity": raw_validity,

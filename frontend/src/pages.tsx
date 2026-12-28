@@ -15,6 +15,13 @@ const RISK_COLOR: Record<string, string> = {
 
 export function Header() {
   const nav = useNavigate()
+  const [canKb, setCanKb] = useState(false)
+  useEffect(() => {
+    if (!isLoggedIn()) { setCanKb(false); return }
+    api.get<{ roles?: string[] }>('/auth/me')
+      .then(m => setCanKb((m.roles || []).some(r => ['admin', 'super_admin', 'managing_partner'].includes(r))))
+      .catch(() => setCanKb(false))
+  }, [])
   return (
     <header className="topbar">
       <span className="brand">紫荆莲 AI 律所 · 律师工作台</span>
@@ -27,6 +34,7 @@ export function Header() {
         <Link to="/tools">工具箱</Link>
         <Link to="/progress">客户端查询</Link>
         <Link to="/legal">协议与隐私</Link>
+        {canKb && <Link to="/admin/kb">知识运营</Link>}
       </nav>
       <button className="link" onClick={() => { clearAuth(); nav('/login') }}>退出</button>
     </header>

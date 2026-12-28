@@ -193,6 +193,8 @@ backend/app/core/config.py  # 新增 pkulaw_* 配置项
 | 本次探活消耗 | 50 积分（2 次计费调用），余额 1000 为赠送额度、2027-01-01 到期，正式采集前需充值或控制调用量 |
 
 > 运维提示：`PKULAW_DAILY_CALL_BUDGET=40`（按 1000 积分 / 25 分每次的保守上限），批量采集（T-15 扩容）应先用关键词检索（25 分）而不是语义检索（125 分）；`verify_law_citations`/`recognize_law_citations`（125 分）只用于关键路径与抽样核验。
+>
+> **积分余额更新（2026-12-28 13:14 实测）**：T-15 批量采集后 `get_points_balance` 返回可用积分 **100 分**（最近过期日 2027-01-01，账户状态正常）。本地 `.env` 已将 `PKULAW_DAILY_CALL_BUDGET` 降为 **4**（免费工具不计数），避免 40 次日预算在余额不足时击穿额度；125 分/次的核验/识别工具在充值前不可用。核心法补充改用国家法律法规数据库官方公开接口（免费，`scripts/expand_core_npc_laws.py`），仅标准请求头、遇 WAF 显式重试失败，不依赖自动绕过脚本。
 
 **代码交付与端到端验证（2026-12-27 13:06）**：`pkulaw_client.py` / `pkulaw_ingest.py` / `security/circuit_breaker.py` 已落地，29 条单测通过（全量 160 passed、覆盖率 72.88%）；使用真实网关执行 `python -m backend.app.knowledge.pkulaw_ingest --law-title 中华人民共和国劳动合同法 --articles 第三十九条`，1.17s 返回结构化草稿（`law_name`、`article_no=第三十九条`、`validity=effective`、`version=2012修正`、`effective_date=2013-07-01`、`gid`、`source_url`、`raw_sha256`、`status=draft`），消耗 25 积分，余额 925 分。CLI `@pkulaw/mcp-cli` v0.4.1 已全局安装并绑定同一 Token。
 
@@ -228,10 +230,13 @@ backend/app/core/config.py  # 新增 pkulaw_* 配置项
 
 ### 4.3 种子工程改造
 
-- 拆分 `seed.py` 为 `backend/app/knowledge/data/`：`laws_civil.py`、`laws_labor.py`、`laws_company.py`、`laws_criminal.py`、`laws_admin.py`、`laws_procedure.py`、`laws_ip.py`、`laws_finance.py`、`laws_family.py`、`laws_construction.py`、`precedents.py`、`templates.py`、`risk_rules.py`、`ontology.py`；`seed.py` 负责幂等 upsert + 向量重建编排。
-- 幂等：按唯一键 upsert；内容哈希（`raw_sha256`）不变则跳过 embedding；变更才重建 `kb_chunks`（失效条目同步把旧 chunk `validity` 置为 `repealed`）。
-- 命令行：`python -m backend.app.knowledge.seed [--only laws,precedents] [--dry-run] [--rebuild-embeddings] [--batch 32]`；输出 `inserted/updated/skipped/chunks_rebuilt` 统计。
-- 回归：`tests/unit/test_kb_seed.py` 断言各库数量下限、幂等重跑 0 重复、失效过滤生效、`source_url` 格式；`quality/run_regression.py` 的 A/B/C 三级回归保持全绿。
+- 实际落点（2026-12-28）：`backend/app/knowledge/data/` 采用「采集 JSON（`npc_laws.json`、`npc_law_versions.json`、`pkulaw_laws.json`、`pkulaw_cases.json`）+ 人工编写扩展模块（`templates_extra.py`、`risk_rules_extra.py`、`ontology_extra.py`）」结构（未按早期设想拆成 10 个领域 py 文件）；`seed.py` 负责合并去重、字段级幂等 upsert 与向量块同步。
+- 数据清洗规则：按 `(law_name, article_no)` 去重（内置 `LAWS` 优先，国家库次之，法宝补充）；剔除 `law_name` 超 64 字符（`law_code` 列宽限制）及“关于印发/发布通知/条文解释”类非立法标题；国家库“（1982年）”等历史宪法文本版本统一映射 `validity='amended'`，不进入现行检索。刑法国家库合订基准日为 2020-12-26，仅收总则及未受后续修正案影响的精选条号。
+- 幂等：按唯一键 upsert，逐字段比对 `content/validity/version/source/source_url/effective_date` 等，全部未变则计入 `skipped` 且**不重建向量块**（`rebuild_embeddings=True` 才强制全量重建）；模板版本号与 `published_at` 由运营版本流维护，种子不覆盖。
+- 命令行：`python -m backend.app.knowledge.seed [--only laws,precedents] [--dry-run] [--rebuild-embeddings] [--batch 32]`；`--dry-run` 输出 `laws/distinct_laws/distinct_effective_laws/law_versions/precedents/templates/risk_rules/ontology/relations`，正式执行输出含 `updated/chunks_rebuilt` 的统计字典。
+- 2026-12-28 dry-run 实测：`laws=1119`、`distinct_laws=155`、`distinct_effective_laws=152`、`law_versions=130`、`precedents=52`、`templates=36`、`risk_rules=63`、`ontology=43`、`relations=22`；现行有效 ≥10 条的法规 27 部。
+- 发布状态边界：种子作为代码基线写入 `status='published'`（失效对照为 `validity='repealed'`），并**未经后台双人复核**；若生产要求严格执行“外部数据仅入草稿复核后发布”，上线时应先导入 `draft` 或明确将官方原文预置基线作为人工复核豁免项（需业务/合规决策，见 §10）。
+- 发布守卫（已落地并单测覆盖）：`LawLibrary.search/verify_citation`、`KnowledgeRAG`（PG 与内存检索均回查源表 `status='published'`，并兼容旧数据 `NULL`）、`RiskAgent`（`enabled` 且 `published`）、`DraftAgent`（仅取 `published` 模板）全部过滤草稿/待复核/已下线条目；规则/模板补充 `/repeal` 端点，规则下线同步 `enabled=False`；失效操作同样校验 `SELF_REVIEW_FORBIDDEN`。
 
 ### 4.4 内容生产与审核
 
@@ -242,11 +247,12 @@ backend/app/core/config.py  # 新增 pkulaw_* 配置项
 
 ### 4.5 验收（KB-01 / KB-04）
 
-- [ ] 法规 ≥100 部、案例 ≥50、模板 ≥30、风险规则 ≥50，脚本统计可复现；
-- [ ] 每条含 `validity` / `source` / `version` / `updated_at`（外部来源含 `source_url` / `fetched_at`）；
-- [ ] `seed --dry-run` 与重复执行 0 重复；失效过滤回归通过；
+- [x] 法规 ≥100 部、案例 ≥50、模板 ≥30、风险规则 ≥50，脚本统计可复现（2026-12-28 种子 dry-run：现行有效法名 152、案例 52、模板 36、规则 63）；
+- [x] 种子数据每条写入 `validity` / `source` / `version` / `updated_at`（外部来源含 `source_url` / `fetched_at`）；
+- [x] `seed --dry-run` 与重复执行 0 新增、0 更新、0 向量重建；失效与发布状态过滤单测通过（`test_kb_seed.py` / `test_kb_publish_guard.py`）；
+- [ ] 外部采集条文经业务/双人复核正式确认（当前种子直接预置 `published`）；
 - [ ] 抽查 20 条引用 100% 可定位到具体条文（本地库 + 外部链接）；
-- [ ] 生产向量重建后检索回归通过（T-17 守卫不回归）。
+- [ ] 生产库导入与生产向量重建后检索回归通过（T-17 守卫不回归；本地向量测试使用离线 `mock_embed`，尚未在生产真实 embedding 空间验证召回）。
 
 ---
 
@@ -311,7 +317,9 @@ draft ──submit──▶ pending_review ──approve──▶ published ─�
 
 ### 5.6 验收（KB-02）
 
-- [x] 新增/修订/失效/模板发布/回滚后端全流程可用（前端页面待实现）；
+> 前端实现记录（2026-12-28）：`frontend/src/admin-kb.tsx`（路由 `/admin/kb`）已落地并通过 `npm run build`；侧边栏「知识运营」按 `/auth/me` 角色（`admin`/`super_admin`/`managing_partner`）显示；含分页筛选、新增/编辑/修订、提交/复核/驳回二次确认、失效依据填写、模板版本历史/回滚、法规版本链、批量导入 `dry_run`、法宝状态卡与积分消耗确认预览、变更日志。`api.ts` 已修复无 body 写请求缺 `X-Request-Nonce` 问题。生产部署与浏览器端双人实操验收尚未执行。
+
+- [x] 新增/修订/失效/模板发布/回滚后端与前端页面全流程实现（生产实操验收待部署后进行）；
 - [x] 编辑人与复核人相同 → 403（`SELF_REVIEW_FORBIDDEN`）；
 - [x] 每次操作在 `audit_logs` 可查（含 diff），同步写 `kb_change_logs`；
 - [x] 模板可回滚到任意历史版本且检索/草稿生成使用最新发布版；
@@ -404,11 +412,14 @@ draft ──submit──▶ pending_review ──approve──▶ published ─�
 
 ### 6.7 验收（QA-01）
 
-- [ ] ≥300 条脱敏真实案例入库，分层统计达标；
-- [ ] 标注一致率 ≥90%（双标样本 κ/一致率报告）；
-- [ ] `run_eval_real.py` 可复现并输出分层报告；
-- [ ] 合成集与真实集隔离，报告可区分；
-- [ ] 劣化注入（如把某条期望引用改为失效法条）能触发门禁阻断。
+> 2026-12-28 候选池边界说明：`real_v1.jsonl` 的 300 条是由 **50 个公开指导性案例 × 6 类评测任务**衍生的机器预标任务实例（`real_v1_smoke.jsonl` 为 30 条），并非 300 个独立脱敏案卷；自动脱敏仅覆盖手机号/身份证/邮箱/银行卡，标题/摘要仍可能含公开案例当事人姓名，需律师标注时做姓名匿名化。所有条目 `label_status='pending_lawyer'`，`real_v1.meta.json` 已写入 `caveat` 明示。`run_eval_real.py --require-reviewed` 在标签未转为 `reviewed/lawyer_reviewed/agreed` 时强制阻断（退出码 2），防止误作正式放行门禁。
+
+- [ ] ≥300 个独立真实案例脱敏入库（当前为 50 案例衍生的 300 任务候选），分层占比达 §6.2（当前案由分布受指导性案例领域限制、未满足每类 ≥15 条/劳动公司合同各 ≥40）；
+- [ ] 姓名/当事人匿名化与第二人 100% 残余 PII 复核完成；
+- [ ] 标注一致率 ≥90%（双标样本 ≥30 条 κ/一致率报告）；
+- [x] `run_eval_real.py` 支持 `--level A,B,C` / `--limit` / `--baseline` / `--model-tag` / 数据集 SHA-256 记录并输出 JSON+Markdown 分层报告（`tests/unit/test_eval_real.py` 验证）；
+- [x] 合成集（540 条）与真实候选集隔离（独立文件、ID 不重叠、报告前缀 `eval_real_` 与 `eval_golden_` 区分）；
+- [x] 劣化注入（失效法条引用、高风险漏判、基线下降、幻觉率超阈值、未复核标签）单测均能触发阻断；CI `eval` job 接入（T-19）待正式复核集与 GitHub Actions 计费恢复。
 
 ---
 

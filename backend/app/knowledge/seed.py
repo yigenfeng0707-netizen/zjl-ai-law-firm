@@ -10,16 +10,25 @@
 
 from __future__ import annotations
 
+import argparse
+import hashlib
 import json
 import logging
+from datetime import UTC, datetime
+from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from backend.app.knowledge.data.ontology_extra import ONTOLOGY_EXTRA, ONTOLOGY_RELATIONS_EXTRA
+from backend.app.knowledge.data.risk_rules_extra import RISK_RULES_EXTRA
+from backend.app.knowledge.data.templates_extra import TEMPLATES_EXTRA
 from backend.app.knowledge.rag import KnowledgeRAG
 from backend.app.models import (
     DocTemplate,
+    KbChunk,
     LawArticle,
+    LawVersion,
     OntologyEntity,
     OntologyRelation,
     Precedent,
@@ -36,7 +45,10 @@ def _to_date(s):
         return None
     if isinstance(s, (datetime, date)):
         return s
-    return datetime.strptime(s, "%Y-%m-%d")
+    text = str(s).strip()
+    if "T" in text or " " in text:
+        return datetime.fromisoformat(text.replace("Z", "+00:00"))
+    return datetime.strptime(text, "%Y-%m-%d")
 
 
 # ================= 法规库 =================
@@ -495,149 +507,398 @@ RISK_RULES = [
 ]
 
 
+# ================= 扩容数据装配（T-15 / SPEC KB-01） =================
+
+DATA_DIR = Path(__file__).resolve().parent / "data"
+
+
+def _load_json(name: str) -> list[dict]:
+    path = DATA_DIR / name
+    if not path.exists():
+        return []
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _sha256(text: str) -> str:
+    return hashlib.sha256((text or "").encode("utf-8")).hexdigest()
+
+
+def is_seed_law(item: dict) -> bool:
+    """过滤非立法性公告/通知与超出 law_code 列宽（64）的超长标题。"""
+    title = str(item.get("law_name") or "").strip()
+    if not title or len(title) > 64 or len(str(item.get("article_no") or "")) > 32:
+        return False
+    return not ("关于印发" in title or "――关于发布" in title or title.endswith("条文解释") or title.endswith("的通知"))
+
+
+def _dedup_laws(rows: list[dict]) -> list[dict]:
+    """按 (法名, 条号) 去重，保留先出现的权威/人工校对版本；历史原文版本标为 amended。"""
+    import re
+
+    seen: set[tuple[str, str]] = set()
+    out: list[dict] = []
+    for raw in rows:
+        if not is_seed_law(raw):
+            continue
+        item = dict(raw)
+        key = (item["law_name"], item["article_no"])
+        if key in seen:
+            continue
+        seen.add(key)
+        # 国家库会并列返回“（1982年）”等历史文本版本，不得作为现行有效文本参与推理
+        if re.search(r"（\d{4}年）$", item["law_name"]):
+            item["validity"] = "amended"
+        out.append(item)
+    return out
+
+
+ALL_LAWS: list[dict] = _dedup_laws(LAWS + _load_json("npc_laws.json") + _load_json("pkulaw_laws.json"))
+ALL_LAW_VERSIONS: list[dict] = _load_json("npc_law_versions.json")
+ALL_PRECEDENTS: list[dict] = PRECEDENTS + _load_json("pkulaw_cases.json")
+ALL_TEMPLATES: list[dict] = TEMPLATES + TEMPLATES_EXTRA
+ALL_RISK_RULES: list[dict] = RISK_RULES + RISK_RULES_EXTRA
+
+
+def _dedup_ontology(rows: list[tuple]) -> list[tuple]:
+    seen: set[str] = set()
+    out: list[tuple] = []
+    for row in rows:
+        if row[0] not in seen:
+            seen.add(row[0])
+            out.append(row)
+    return out
+
+
+ALL_ONTOLOGY: list[tuple] = _dedup_ontology(ONTOLOGY + ONTOLOGY_EXTRA)
+ALL_ONTOLOGY_RELATIONS: list[tuple] = ONTOLOGY_RELATIONS + ONTOLOGY_RELATIONS_EXTRA
+
+
 # ================= 幂等种子入口 =================
 
 
-def seed_knowledge(db: Session) -> dict:
-    """幂等写入知识库种子数据并重建向量块"""
-    stats = {"laws": 0, "ontology": 0, "relations": 0, "precedents": 0, "templates": 0, "risk_rules": 0, "chunks": 0}
+def _apply_changes(obj, fields: dict) -> bool:
+    changed = any(getattr(obj, k, None) != v for k, v in fields.items())
+    if changed:
+        for k, v in fields.items():
+            setattr(obj, k, v)
+    return changed
+
+
+def _has_chunk(db: Session, source_type: str, source_id: str) -> bool:
+    return (
+        db.execute(select(KbChunk.id).where(KbChunk.source_type == source_type, KbChunk.source_id == source_id)).first()
+        is not None
+    )
+
+
+def seed_knowledge(
+    db: Session,
+    *,
+    only: str | None = None,
+    rebuild_embeddings: bool = False,
+    batch: int = 32,
+) -> dict:
+    """幂等写入知识库种子数据并同步向量块。
+
+    - `only`: 逗号分隔的库名（laws,law_versions,ontology,precedents,templates,risk_rules），None 表示全部
+    - `rebuild_embeddings`: True 时强制重建全部向量块；False 时仅新增或内容字段变化的条目重建
+    - `batch`: 单批 flush 条数
+    - 统计 `laws/...` 仅计新增条目，`updated` 计内容更新条目，二次无变更执行均为 0 且不重建向量
+    """
+    groups = (
+        set(only.split(",")) if only else {"laws", "law_versions", "ontology", "precedents", "templates", "risk_rules"}
+    )
+    stats = {
+        "laws": 0,
+        "law_versions": 0,
+        "ontology": 0,
+        "relations": 0,
+        "precedents": 0,
+        "templates": 0,
+        "risk_rules": 0,
+        "updated": 0,
+        "chunks": 0,
+        "skipped": 0,
+        "chunks_rebuilt": 0,
+    }
     rag = KnowledgeRAG(db)
+    now = datetime.now(UTC)
 
-    for item in LAWS:
-        exists = db.execute(
-            select(LawArticle).where(
-                LawArticle.law_name == item["law_name"], LawArticle.article_no == item["article_no"]
-            )
-        ).scalar_one_or_none()
-        if exists:
-            law = exists
-        else:
-            law = LawArticle(
-                law_name=item["law_name"],
-                article_no=item["article_no"],
-                content=item["content"],
-                validity="repealed" if item.get("repeal_date") else "effective",
-                effective_date=_to_date(item.get("effective_date")),
-                repeal_date=_to_date(item.get("repeal_date")),
-                repealed_by=item.get("repealed_by"),
-                source=item.get("source"),
-            )
-            db.add(law)
-            db.flush()
-            stats["laws"] += 1
-        # 向量块（同步 validity）
-        rag.upsert_chunk(
-            source_type="law",
-            source_id=law.id,
-            chunk_text=f"《{law.law_name}》{law.article_no}：{law.content}",
-            validity=law.validity,
-        )
-        stats["chunks"] += 1
-
-    for code, name, category, definition, aliases in ONTOLOGY:
-        exists = db.execute(select(OntologyEntity).where(OntologyEntity.code == code)).scalar_one_or_none()
-        if not exists:
-            db.add(
-                OntologyEntity(
-                    code=code,
-                    name=name,
-                    category=category,
-                    definition=definition,
-                    aliases=json.dumps(aliases, ensure_ascii=False),
+    if "laws" in groups:
+        for idx, item in enumerate(ALL_LAWS):
+            content = item["content"]
+            validity = "repealed" if item.get("repeal_date") else (item.get("validity") or "effective")
+            digest = _sha256(content)
+            fields = {
+                "law_code": (item.get("law_code") or item["law_name"])[:64],
+                "content": content,
+                "validity": validity,
+                "effective_date": _to_date(item.get("effective_date")),
+                "repeal_date": _to_date(item.get("repeal_date")),
+                "repealed_by": item.get("repealed_by"),
+                "source": item.get("source"),
+                "version": item.get("version"),
+                "source_url": item.get("source_url"),
+                "raw_sha256": digest,
+            }
+            law = db.execute(
+                select(LawArticle).where(
+                    LawArticle.law_name == item["law_name"], LawArticle.article_no == item["article_no"]
                 )
-            )
-            stats["ontology"] += 1
-
-    for subj, pred, obj, note in ONTOLOGY_RELATIONS:
-        exists = db.execute(
-            select(OntologyRelation).where(
-                OntologyRelation.subject_code == subj,
-                OntologyRelation.predicate == pred,
-                OntologyRelation.object_code == obj,
-            )
-        ).scalar_one_or_none()
-        if not exists:
-            db.add(
-                OntologyRelation(
-                    subject_code=subj,
-                    predicate=pred,
-                    object_code=obj,
-                    constraint_json=json.dumps({"note": note}, ensure_ascii=False),
+            ).scalar_one_or_none()
+            if law is not None:
+                changed = _apply_changes(law, fields)
+                if changed:
+                    law.updated_at = now
+                    stats["updated"] += 1
+                else:
+                    stats["skipped"] += 1
+            else:
+                law = LawArticle(
+                    law_name=item["law_name"],
+                    article_no=item["article_no"],
+                    fetched_at=_to_date(item.get("fetched_at")),
+                    status="published",
+                    updated_at=now,
+                    **fields,
                 )
-            )
-            stats["relations"] += 1
-
-    for item in PRECEDENTS:
-        pre = db.execute(select(Precedent).where(Precedent.case_no == item["case_no"])).scalar_one_or_none()
-        if not pre:
-            pre = Precedent(
-                case_no=item["case_no"],
-                title=item["title"],
-                court=item["court"],
-                judgment_date=_to_date(item.get("judgment_date")),
-                summary=item["summary"],
-                holding=item.get("holding"),
-                validity="effective",
-            )
-            db.add(pre)
-            db.flush()
-            stats["precedents"] += 1
-        # 向量块每次 seed 都 upsert（切换 embedding 端点后重跑种子即可刷新向量）
-        rag.upsert_chunk(
-            source_type="precedent",
-            source_id=pre.id,
-            chunk_text=f"【{item['case_no']}】{item['title']}：{item['summary']}",
-        )
-        stats["chunks"] += 1
-
-    for item in TEMPLATES:
-        exists = db.execute(select(DocTemplate).where(DocTemplate.code == item["code"])).scalar_one_or_none()
-        if not exists:
-            db.add(
-                DocTemplate(
-                    code=item["code"],
-                    name=item["name"],
-                    doc_type=item["doc_type"],
-                    body=item["body"],
-                    required_fields=json.dumps(item["required_fields"], ensure_ascii=False),
+                db.add(law)
+                db.flush()
+                stats["laws"] += 1
+                changed = True
+            if rebuild_embeddings or changed or not _has_chunk(db, "law", law.id):
+                rag.upsert_chunk(
+                    source_type="law",
+                    source_id=law.id,
+                    chunk_text=f"《{law.law_name}》{law.article_no}：{law.content}",
+                    validity=law.validity,
                 )
-            )
-            stats["templates"] += 1
+                stats["chunks"] += 1
+                stats["chunks_rebuilt"] += 1
+            if (idx + 1) % batch == 0:
+                db.flush()
 
-    for item in RISK_RULES:
-        rule = db.execute(select(RiskRule).where(RiskRule.code == item["code"])).scalar_one_or_none()
-        if not rule:
-            rule = RiskRule(
-                code=item["code"],
-                name=item["name"],
-                rule_type=item["rule_type"],
-                pattern=item["pattern"],
-                severity=item["severity"],
-                suggestion=item["suggestion"],
-                law_ref=item.get("law_ref"),
-            )
-            db.add(rule)
-            db.flush()
-            stats["risk_rules"] += 1
-        # 向量块每次 seed 都 upsert（切换 embedding 端点后重跑种子即可刷新向量）
-        rag.upsert_chunk(
-            source_type="risk_rule",
-            source_id=rule.id,
-            chunk_text=f"【{item['name']}】{item['pattern']} → {item['suggestion']}",
-        )
-        stats["chunks"] += 1
+    if "law_versions" in groups:
+        seen_versions: set[tuple[str, str]] = set()
+        for item in ALL_LAW_VERSIONS:
+            key = (item["law_code"], item["version_label"])
+            if key in seen_versions:
+                continue
+            seen_versions.add(key)
+            if not db.execute(
+                select(LawVersion).where(LawVersion.law_code == key[0], LawVersion.version_label == key[1])
+            ).scalar_one_or_none():
+                db.add(
+                    LawVersion(
+                        law_name=item["law_name"],
+                        law_code=item["law_code"],
+                        version_label=item["version_label"],
+                        publish_date=_to_date(item.get("publish_date")),
+                        effective_date=_to_date(item.get("effective_date")),
+                        validity=item.get("validity", "effective"),
+                        is_current=bool(item.get("is_current")),
+                        source_url=item.get("source_url"),
+                        pkulaw_doc_id=item.get("pkulaw_doc_id") or item.get("gid"),
+                        fetched_at=_to_date(item.get("fetched_at")),
+                        raw_sha256=item.get("raw_sha256"),
+                    )
+                )
+                stats["law_versions"] += 1
+
+    if "ontology" in groups:
+        for code, name, category, definition, aliases in ALL_ONTOLOGY:
+            if not db.execute(select(OntologyEntity).where(OntologyEntity.code == code)).scalar_one_or_none():
+                db.add(
+                    OntologyEntity(
+                        code=code,
+                        name=name,
+                        category=category,
+                        definition=definition,
+                        aliases=json.dumps(aliases, ensure_ascii=False),
+                    )
+                )
+                stats["ontology"] += 1
+        for subj, pred, obj, note in ALL_ONTOLOGY_RELATIONS:
+            if not db.execute(
+                select(OntologyRelation).where(
+                    OntologyRelation.subject_code == subj,
+                    OntologyRelation.predicate == pred,
+                    OntologyRelation.object_code == obj,
+                )
+            ).scalar_one_or_none():
+                db.add(
+                    OntologyRelation(
+                        subject_code=subj,
+                        predicate=pred,
+                        object_code=obj,
+                        constraint_json=json.dumps({"note": note}, ensure_ascii=False),
+                    )
+                )
+                stats["relations"] += 1
+
+    if "precedents" in groups:
+        for item in ALL_PRECEDENTS:
+            fields = {
+                "title": item["title"],
+                "court": item["court"],
+                "judgment_date": _to_date(item.get("judgment_date")),
+                "summary": item["summary"],
+                "holding": item.get("holding"),
+                "validity": item.get("validity") or "effective",
+                "source_url": item.get("source_url"),
+                "case_type": item.get("case_type"),
+                "trial_level": item.get("trial_level") or item.get("case_grade"),
+                "keywords": json.dumps(item.get("keywords", []), ensure_ascii=False),
+                "raw_sha256": _sha256(item.get("summary") or ""),
+            }
+            pre = db.execute(select(Precedent).where(Precedent.case_no == item["case_no"])).scalar_one_or_none()
+            if pre is not None:
+                changed = _apply_changes(pre, fields)
+                if changed:
+                    pre.updated_at = now
+                    stats["updated"] += 1
+                else:
+                    stats["skipped"] += 1
+            else:
+                pre = Precedent(
+                    case_no=item["case_no"],
+                    version=item.get("version", "1.0"),
+                    status="published",
+                    updated_at=now,
+                    **fields,
+                )
+                db.add(pre)
+                db.flush()
+                stats["precedents"] += 1
+                changed = True
+            if rebuild_embeddings or changed or not _has_chunk(db, "precedent", pre.id):
+                rag.upsert_chunk(
+                    source_type="precedent",
+                    source_id=pre.id,
+                    chunk_text=f"【{pre.case_no}】{pre.title}：{pre.summary}",
+                    validity=pre.validity,
+                )
+                stats["chunks"] += 1
+                stats["chunks_rebuilt"] += 1
+
+    if "templates" in groups:
+        for item in ALL_TEMPLATES:
+            fields = {
+                "name": item["name"],
+                "doc_type": item["doc_type"],
+                "body": item["body"],
+                "required_fields": json.dumps(item["required_fields"], ensure_ascii=False),
+            }
+            tpl = db.execute(select(DocTemplate).where(DocTemplate.code == item["code"])).scalar_one_or_none()
+            if tpl is not None:
+                # 版本号与 published_at 由运营后台版本流控制，种子不覆盖
+                if _apply_changes(tpl, fields):
+                    tpl.updated_at = now
+                    stats["updated"] += 1
+                else:
+                    stats["skipped"] += 1
+            else:
+                db.add(
+                    DocTemplate(
+                        code=item["code"],
+                        version=item.get("version", "1.0"),
+                        status="published",
+                        published_at=now,
+                        updated_at=now,
+                        **fields,
+                    )
+                )
+                stats["templates"] += 1
+
+    if "risk_rules" in groups:
+        for item in ALL_RISK_RULES:
+            fields = {
+                "name": item["name"],
+                "rule_type": item["rule_type"],
+                "pattern": item["pattern"],
+                "severity": item["severity"],
+                "suggestion": item["suggestion"],
+                "law_ref": item.get("law_ref"),
+                "version": item.get("version", "1.0"),
+                "source": item.get("source"),
+            }
+            rule = db.execute(select(RiskRule).where(RiskRule.code == item["code"])).scalar_one_or_none()
+            if rule is not None:
+                changed = _apply_changes(rule, fields)
+                if changed:
+                    rule.updated_at = now
+                    stats["updated"] += 1
+                else:
+                    stats["skipped"] += 1
+            else:
+                rule = RiskRule(code=item["code"], status="published", updated_at=now, **fields)
+                db.add(rule)
+                db.flush()
+                stats["risk_rules"] += 1
+                changed = True
+            if rebuild_embeddings or changed or not _has_chunk(db, "risk_rule", rule.id):
+                rag.upsert_chunk(
+                    source_type="risk_rule",
+                    source_id=rule.id,
+                    chunk_text=f"【{rule.name}】{rule.pattern} → {rule.suggestion}",
+                    validity="effective",
+                )
+                stats["chunks"] += 1
+                stats["chunks_rebuilt"] += 1
 
     db.commit()
     logger.info("knowledge_seeded", **stats)
     return stats
 
 
-if __name__ == "__main__":
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="知识库种子（幂等）")
+    parser.add_argument(
+        "--only", default=None, help="逗号分隔：laws,law_versions,ontology,precedents,templates,risk_rules"
+    )
+    parser.add_argument("--dry-run", action="store_true", help="仅统计目标量，不写库")
+    parser.add_argument("--rebuild-embeddings", action="store_true", help="强制重建全部向量块")
+    parser.add_argument("--batch", type=int, default=32)
+    args = parser.parse_args(argv)
+
+    if args.dry_run:
+        print(
+            "dry-run:",
+            {
+                "laws": len(ALL_LAWS),
+                "distinct_laws": len({i["law_name"] for i in ALL_LAWS}),
+                "distinct_effective_laws": len(
+                    {
+                        i["law_name"]
+                        for i in ALL_LAWS
+                        if not i.get("repeal_date") and (i.get("validity") or "effective") == "effective"
+                    }
+                ),
+                "law_versions": len({(i["law_code"], i["version_label"]) for i in ALL_LAW_VERSIONS}),
+                "precedents": len(ALL_PRECEDENTS),
+                "templates": len(ALL_TEMPLATES),
+                "risk_rules": len(ALL_RISK_RULES),
+                "ontology": len(ALL_ONTOLOGY),
+                "relations": len(ALL_ONTOLOGY_RELATIONS),
+            },
+        )
+        return 0
+
     from backend.app.db.session import get_session_sync
 
     db = get_session_sync()
     try:
-        result = seed_knowledge(db)
+        result = seed_knowledge(
+            db,
+            only=args.only,
+            rebuild_embeddings=args.rebuild_embeddings,
+            batch=args.batch,
+        )
         print("seeded:", result)
     finally:
         db.close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

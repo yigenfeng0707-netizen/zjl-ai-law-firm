@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import re
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from backend.app.agents.base import AgentContext, BaseAgent
 from backend.app.agents.state import mark_done
@@ -41,7 +41,12 @@ class RiskAgent(BaseAgent):
 
         # ---- 第一层：规则引擎（确定性） ----
         rule_hits: list[dict] = []
-        rules = ctx.db.execute(select(RiskRule).where(RiskRule.enabled.is_(True))).scalars()
+        rules = ctx.db.execute(
+            select(RiskRule).where(
+                RiskRule.enabled.is_(True),
+                or_(RiskRule.status.is_(None), RiskRule.status == "published"),
+            )
+        ).scalars()
         for rule in rules:
             if self._match(rule.pattern, full_text, intake):
                 rule_hits.append(

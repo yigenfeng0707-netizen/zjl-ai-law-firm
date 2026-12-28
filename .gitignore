@@ -60,3 +60,7 @@ quality/reports/*.html
 
 # 工作区内部记忆/数据
 .workbuddy-ai/
+quality/.npc_waf_cookie.json
+quality/*_probe.txt
+# 本地临时 WAF 会话实验脚本（正式采集脚本不依赖，不入库）
+scripts/npc_waf_cookie.py
