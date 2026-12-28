@@ -81,6 +81,10 @@ async function req<T = any>(method: string, path: string, data?: any, isRetry = 
     }
     throw new ApiError(0, '网络连接异常，请检查网络后点击重试', 'NETWORK_ERROR')
   }
+  if (method === 'GET' && [502, 503, 504].includes(resp.status) && netAttempt < 2) {
+    await new Promise(r => setTimeout(r, 400 * (netAttempt + 1)))
+    return req<T>(method, path, data, isRetry, netAttempt + 1)
+  }
   const skipRefresh = path.startsWith('/auth/login') || path.startsWith('/auth/register') || path === '/auth/refresh'
   if (resp.status === 401 && !isRetry && !skipRefresh) {
     // 尝试用 httpOnly refresh cookie 续期后重试一次；失败才清登录态

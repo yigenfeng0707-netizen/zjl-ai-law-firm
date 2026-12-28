@@ -59,6 +59,7 @@ dev = [
     "ruff>=0.7.0",
     "mypy>=1.13.0",
     "fakeredis>=2.24.0",
+    "playwright>=1.60.0",  # R3-05 浏览器 E2E 回归门禁
 ]
 
 [build-system]
@@ -75,6 +76,7 @@ addopts = "-ra --strict-markers"
 markers = [
     "unit: 单元测试（SQLite/FakeRedis，无需 docker）",
     "integration: 集成测试（需 docker 基础设施）",
+    "e2e: Playwright 浏览器端到端测试（独立端口 + 独立临时库 + MinIO 容器）",
 ]
 
 [tool.ruff]

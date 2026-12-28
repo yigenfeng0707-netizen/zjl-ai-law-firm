@@ -96,7 +96,15 @@ export function Login() {
   const [busy, setBusy] = useState(false)
   const nav = useNavigate()
 
-  useEffect(() => { if (isLoggedIn()) nav('/cases') })
+  useEffect(() => {
+    if (!isLoggedIn()) return
+    api.get<{ roles?: string[] }>('/auth/me')
+      .then(m => {
+        const roles = m.roles || []
+        nav(roles.length > 0 && roles.every(r => r === 'client') ? '/portal' : '/cases')
+      })
+      .catch(() => {})
+  }, [nav])
 
   const saveAuth = async (b: { access_token: string; refresh_token: string; csrf_token: string }) => {
     // 必须走 setAuth：同步 api.ts 模块变量，否则 isLoggedIn() 仍为 false，Guard 会踢回 /login
@@ -250,7 +258,9 @@ export function Cases() {
   }
 
   return (
-    <div className="page">
+    <div>
+      <Header />
+      <div className="page">
       <h1>案件列表与风险概览</h1>
       {reviewStatus === 'pending' && (
         <div className="card" style={{ borderLeft: '4px solid #ca8a04' }}>
@@ -267,8 +277,8 @@ export function Cases() {
       <form className="card" onSubmit={start}>
         <h3>发起新案件编排</h3>
         <div className="row" style={{ gap: 8, alignItems: 'center', marginBottom: 8 }}>
-          <label>委托材料密级</label>
-          <select value={caseLevel} onChange={e => setCaseLevel(e.target.value)}>
+          <label htmlFor="case-level">委托材料密级</label>
+          <select id="case-level" value={caseLevel} onChange={e => setCaseLevel(e.target.value)}>
             <option value="secret">涉密 SECRET（默认：不调公域模型，转线下人工）</option>
             <option value="internal">内部 INTERNAL（已脱敏、非涉密，可走内部受控模型）</option>
             <option value="public">公开 PUBLIC（不含客户隐私或商业秘密）</option>
@@ -297,6 +307,7 @@ export function Cases() {
           </Link>
         )
       })}
+      </div>
     </div>
   )
 }

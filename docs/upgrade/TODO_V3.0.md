@@ -106,13 +106,15 @@
 | R3-02（代码完成，待生产验收） | 上传→OCR→结构化→入卷（PDF/图片，进度、重试、置信度提示） | UX-02 / DATA-03 | P1 | 4.0d | 对象存储与 OCR 已就绪 | 图片与 PDF 各 1 例入卷成功；越权下载 403；失败可重试 |
 | R3-03（代码完成，待生产验收） | 通知中心：待审/门禁失败/支付成功/任务完成（站内信必达 + 邮件可选） | UX-03 | P1 | 3.0d | — | 事件 1 分钟内可见；未读数/跳转正常；失败重试 |
 | R3-04（代码完成，待生产验收） | 客户门户 MVP（独立客户角色；进度/终审文书/支付记录；审计留痕） | P2-6 / UX-04 | P1 | 4.0d | R3-01 | 越权访问他人案件 403/404；门户 E2E 通过 |
-| R3-05 | Playwright E2E ≥5 条主链路 + 前端健壮性/可访问性 | UX-05 / QA-04 | P1 | 4.0d | R3-01~04 至少核心链路 | E2E 在门禁稳定通过；错误边界/加载态/键盘可达达标 |
+| R3-05（代码完成，本地 E2E 6/6 通过，CI 门禁已配置） | Playwright E2E ≥5 条主链路 + 前端健壮性/可访问性 | UX-05 / QA-04 | P1 | 4.0d | R3-01~04 至少核心链路 | E2E 在门禁稳定通过；错误边界/加载态/键盘可达达标 |
 | R3-06（代码完成，待生产联调） | OTel 接线：FastAPI/httpx/Celery/LangGraph span + trace_id 全链路 | OBS-01/03 | P1 | 3.0d | — | 一次案件流完整 span 树可见；按 trace_id 检索日志成功；敏感字段脱敏 |
 | R3-07（代码完成，线上30天指标待发布后观测） | 线上漂移监测 + 成本看板（按租户/案件/模型；日/月阈值告警） | QA-01 / OBS-02/04 | P1 | 3.0d | R3-06 可选 | 报表与看板可见；超阈值告警触发测试通过；预算拒绝逻辑回归 |
 
-> **R3 进度说明（2026-12-28 代码就绪）**：R3-01 / R3-03 / R3-06 / R3-07 四项代码与前端页面已完成，迁移 `0010_r3_ops_workbench` 已在临时 PG16 容器实测升级/回退/再升级通过，单测 241 passed（覆盖率 81%）、pip-audit 无新增漏洞。**仍未勾选完成的原因**：① 代码尚未发布到生产（生产仍停留 `0004_lawyer_review` 迁移，受 R1-01 生产 4C8G 升级预算/窗口约束）；② R3-07 验收含线上 30 天指标观测与周报归档，须发布上线后持续统计；③ R3-02 上传入卷、R3-04 客户门户、R3-05 Playwright E2E 尚未开展。实现位置：后端 `backend/app/observability/`、`backend/app/notify/`、`backend/app/api/v1/{notifications,doc_workbench,observability}.py`；前端 `notifications.tsx`、`doc-workbench.tsx`、`ops-insights.tsx`。单测文件 `tests/unit/test_r3_*.py`、`test_doc_workbench.py`。
+> **R3 进度说明（2026-12-28 代码就绪）**：R3-01 / R3-03 / R3-06 / R3-07 四项代码与前端页面已完成，迁移 `0010_r3_ops_workbench` 已在临时 PG16 容器实测升级/回退/再升级通过，单测 241 passed（覆盖率 81%）、pip-audit 无新增漏洞。**仍未勾选完成的原因**：① 代码尚未发布到生产（生产仍停留 `0004_lawyer_review` 迁移，受 R1-01 生产 4C8G 升级预算/窗口约束）；② R3-07 验收含线上 30 天指标观测与周报归档，须发布上线后持续统计；③ R3-02、R3-04 后续已补齐（见下段），R3-05 亦已完成本地与 CI 门禁建设（见 R3-05 段）。实现位置：后端 `backend/app/observability/`、`backend/app/notify/`、`backend/app/api/v1/{notifications,doc_workbench,observability}.py`；前端 `notifications.tsx`、`doc-workbench.tsx`、`ops-insights.tsx`。单测文件 `tests/unit/test_r3_*.py`、`test_doc_workbench.py`。
 
 > **R3-02 / R3-04 代码就绪说明（2026-12-28）**：新增迁移 `0011_r3_evidence_portal`（`evidence_items` + `client_portal_accounts`），已在临时 PG16 容器实测 `0001→0011` 升级、`0011→0010` 回退、再升级通过（回滚仅删两张新表，不影响既有表；权限点由 `seed_rbac` 幂等维护）。R3-02 支持 PDF（内嵌文本层直接 `pypdfium2` 提取，扫描页渲染后 OCR）与图片上传 → MinIO 加密存储 → OCR → 规则结构化（脱敏后文本存 `ocr_text_sanitized`）→ 证据清单；进度轮询、低置信度人工核对提示、失败重试（复用原件）与 broker 不可达亚秒级内联降级已实现。R3-04 采用独立 `portal:access` 权限与 `ClientPortalAccount` 绑定（不复用内部 `case_members`），客户仅可看本人案件进度里程碑、终审且哈希绑定有效的文书与本人支付记录；草稿/批注/AI 建议均不可见；同时补齐原 `/workbench/cases/{id}` 缺失的行级 `can_access_case` 校验。全量单测 **250 passed（覆盖率 82.03%）**、PG16 集成测试 **9 passed**，本机真实 MinIO 加密往返 + Windows OCR 实测中文图片/扫描 PDF 均识别成功；详见 `quality/reports/r3_02_04_local_acceptance_20261228.md`。仍待生产窗口发布并完成生产 E2E 后改标 `[x]`（R3-04 的“门户 E2E 通过”将随 R3-05 Playwright 浏览器链路一并归档）。
+
+> **R3-05 代码就绪说明（2026-12-28）**：新增 `tests/e2e/test_main_flows_e2e.py`（`pytest.mark.e2e`，`E2E_REQUIRED=1` 时禁止 skip），隔离使用临时 SQLite + 独立 MinIO 容器 + 随机空闲端口的真实 uvicorn 与 vite preview，覆盖 6 条主链路：① 登录守卫/标签关联/键盘焦点 outline/登录退出；② PDF 上传→OCR/文本层提取→结构化→进度 100%→原件下载→越权下载与访问他人案件 403；③ 文书新建→改稿 v2→批注→diff 对比→终审哈希绑定→导出；④ 通知中心未读角标与全部已读；⑤ 客户门户隔离（仅终审文书可见、草稿与内部导航不可见、在线预览/下载/支付金额/他人案件 404）；⑥ 未绑定门户空态引导 + 前 2 次网络中断 GET 自动重试恢复。同步修复两处前端缺陷：案件列表页补挂全局 `Header`（原页面登录后无导航/退出入口）、登录页 `useEffect` 漏依赖数组导致每次渲染强制跳 `/cases` 覆盖客户角色 `/portal` 跳转（已改为按角色路由并仅挂载时执行）；新增 `ErrorBoundary` 全局错误兜底页与幂等 GET 502/503/504 退避重试，`vite.config.ts` 支持 `preview` 代理与 `E2E_API_TARGET`。`.github/workflows/ci.yml` 新增 `e2e` job（Node 22 + Chromium + Docker MinIO，失败上传截图/日志产物），并纳入 `build` 依赖。本地验证：`E2E_REQUIRED=1` 下连续两轮全量 **6 passed**（约 28–30s/轮，含完整 `npm run build`），单测 **251 passed（覆盖率 82.03%）**，`ruff check/format` 通过，OSV 查询 `playwright==1.66.1` 无已知漏洞。T-21、T-35 随代码同步就绪，仍待生产窗口发布后做线上验收。
 
 **R3 退出标准**：M3 达成——文书工作台、上传入卷、通知、客户门户可用；E2E 自动回归生效；OTel、漂移与成本看板上线。
 
@@ -148,7 +150,7 @@
 | T-18（剩余） | 真实案例 ≥300 + 双标 | R2-01/02 | 先 100 条试点再扩 300 |
 | T-19 | 回归门禁进 CI | R2-03 | 需正式复核集与 CI 可用 |
 | T-20 | 线上漂移监测 | R3-07 | 与成本看板同批 |
-| T-21 | 前端 E2E | R3-05 | Playwright ≥5 条 |
+| T-21（代码完成） | 前端 E2E | R3-05 | Playwright 6 条本地通过 + CI e2e job |
 | T-22（剩余） | httpOnly Cookie/BFF | R2-05 | 轮换/复用检测已完成 |
 | T-23 | MFA 与密码策略 | R2-04 | TOTP |
 | T-24（剩余） | 成本看板/网关告警完善 | R3-07 | 预算护栏/缓存已有 |
@@ -161,7 +163,7 @@
 | T-32 | 文书工作台 | R3-01 | — |
 | T-33 | 上传-识别-入卷闭环 | R3-02 | — |
 | T-34 | 通知中心 | R3-03 | — |
-| T-35 | 前端健壮性与可访问性 | R3-05 | — |
+| T-35（代码完成） | 前端健壮性与可访问性 | R3-05 | ErrorBoundary/GET重试/Header与焦点标签修复 |
 | T-36 | 知识/模板管理界面 | 已完成（T-16） | 生产待部署（R1-05） |
 | T-37 | 多租户与组织架构 | R4-01 | 渐进式 |
 | T-38 | 客户门户 | R3-04 | MVP |
@@ -209,3 +211,4 @@
 | D-04 | 角色评测集（合成 + 红队；真实集到位后纳入）与 G2 报告 | P1 | 3d | 引用 100%、高风险漏判 0、幻觉≤0.5%、注入 100%、转人工召回 100% |
 | D-05 | D3 内部试点（3 名律师/助理，3 角色各 ≥7 任务）与 Go/No-Go | P1 | 3d | 满意度 ≥4/5；0 P0；报告归档 |
 | D-06 | D4 评审：客户侧引导 + 2D 数字人壳（另行评审，不排期） | P2（暂缓） | — | 需 G3 + PIPIA 更新 + 合规/法务/主任签字 + 资源评估 |
+
