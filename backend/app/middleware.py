@@ -24,7 +24,7 @@ from backend.app.core.utils import gen_id
 from backend.app.crypto.service import desensitize
 from backend.app.security.jwt_service import decode_token, principal_from_payload
 from backend.app.security.principal import Principal
-from backend.app.security.request_guard import check_rate_limit, check_replay
+from backend.app.security.request_guard import check_rate_limit, check_replay, verify_csrf_token
 
 logger = structlog.get_logger()
 
@@ -54,12 +54,16 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
         is_public = any(path.startswith(p) for p in PUBLIC_PATHS)
 
         # ---- 认证解析（不强制；端点级依赖再校验）----
+        # 浏览器优先 httpOnly Cookie；API 客户端仍兼容 Authorization: Bearer
         principal: Principal | None = None
+        auth_from_cookie = False
         auth = request.headers.get("Authorization", "")
-        if auth.startswith("Bearer "):
+        token_value = auth[7:] if auth.startswith("Bearer ") else request.cookies.get("zjl_access_token")
+        if token_value:
             try:
-                payload = decode_token(auth[7:])
+                payload = decode_token(token_value)
                 principal = principal_from_payload(payload)
+                auth_from_cookie = not auth.startswith("Bearer ")
             except Exception:
                 principal = None  # 无效令牌交由端点处理 401
         request.state.principal = principal
@@ -80,6 +84,14 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
                 check_replay(request.headers.get("X-Request-Nonce"))
             except Exception as e:
                 _audit(request, principal, "REPLAY_BLOCKED", result="denied", detail={"path": path})
+                return _error(400, e)
+
+        # ---- CSRF：Cookie 会话下的非公开写请求必须回传同源 CSRF token ----
+        if principal and auth_from_cookie and not is_public and method in ("POST", "PUT", "PATCH", "DELETE"):
+            try:
+                verify_csrf_token(principal.user_id, request.headers.get("X-CSRF-Token"))
+            except Exception as e:
+                _audit(request, principal, "CSRF_BLOCKED", result="denied", detail={"path": path})
                 return _error(400, e)
 
         # ---- 执行 ----

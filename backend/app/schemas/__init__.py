@@ -37,11 +37,11 @@ class TokenResponse(BaseModel):
 
 
 class RefreshRequest(BaseModel):
-    refresh_token: str
+    refresh_token: str | None = Field(None, description="浏览器 Cookie 会话可省略，服务端从 httpOnly Cookie 读取")
 
 
 class LogoutRequest(BaseModel):
-    refresh_token: str
+    refresh_token: str | None = Field(None, description="浏览器 Cookie 会话可省略，服务端从 httpOnly Cookie 读取")
 
 
 # ================= 客户/案件 =================

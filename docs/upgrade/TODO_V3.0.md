@@ -62,7 +62,7 @@
 
 **目标**：拿到真实质量数据；补齐 MFA/Cookie/审计锚定/PIPIA 等推广合规硬门槛；对涉密模型与 CA 签章做决策并落地可行部分。
 
-> **2026-12-28 进展**：R2-04 TOTP MFA 已完成代码与单测（迁移 `0006_user_mfa`；`/auth/mfa/setup|enable|disable`；登录二次验证支持 6 位动态码/一次性恢复码；密钥字段加密、恢复码 HMAC 摘要存储；启用/关闭/失败均写审计；前端登录支持 MFA 提示与工具箱 MFA 设置面板）；全量单测 **200 passed**。管理员开启率/生产推广待部署后执行。
+> **2026-12-28 进展**：R2-04 TOTP MFA 已完成代码与单测（迁移 `0006_user_mfa`；`/auth/mfa/setup|enable|disable`；登录二次验证支持 6 位动态码/一次性恢复码；密钥字段加密、恢复码 HMAC 摘要存储；启用/关闭/失败均写审计；前端登录支持 MFA 提示与工具箱 MFA 设置面板）；R2-05 Cookie 会话已完成：access/refresh 改 httpOnly Cookie（生产 Secure），新增同源 CSRF 双提交校验（Cookie 认证写请求强制），前端移除 localStorage 令牌并支持 Cookie 刷新/登出；全量单测 **202 passed**。管理员开启率/生产推广待部署后执行。
 
 ### 2.1 真实评测集与门禁
 

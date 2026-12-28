@@ -54,13 +54,26 @@ def check_replay(nonce: str | None, window_seconds: int | None = None) -> None:
 
 
 def issue_csrf_token(session_key: str) -> str:
-    """生成与当前会话绑定的 CSRF token（前端读取后随敏感请求回传）"""
+    """生成/复用与当前用户绑定的 CSRF token。
+
+    同一用户多标签页共用同一 token（避免刷新/多页互相失效）；TTL 与 refresh 会话一致。
+    """
     import uuid
 
-    token = uuid.uuid4().hex
+    settings = get_settings()
     r = get_redis()
-    r.set(f"{_CSRF_PREFIX}{session_key}", token, ex=3600)
+    key = f"{_CSRF_PREFIX}{session_key}"
+    existing = r.get(key)
+    if existing:
+        r.expire(key, settings.jwt_refresh_expire_days * 86400)
+        return str(existing)
+    token = uuid.uuid4().hex
+    r.set(key, token, ex=settings.jwt_refresh_expire_days * 86400)
     return token
+
+
+def clear_csrf_token(session_key: str) -> None:
+    get_redis().delete(f"{_CSRF_PREFIX}{session_key}")
 
 
 def verify_csrf_token(session_key: str, token: str | None) -> None:

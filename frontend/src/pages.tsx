@@ -36,7 +36,14 @@ export function Header() {
         <Link to="/legal">协议与隐私</Link>
         {canKb && <Link to="/admin/kb">知识运营</Link>}
       </nav>
-      <button className="link" onClick={() => { clearAuth(); nav('/login') }}>退出</button>
+      <button
+        className="link"
+        onClick={async () => {
+          try { await api.post('/auth/logout', {}) } catch { /* 会话已失效也可本地清理 */ }
+          clearAuth()
+          nav('/login')
+        }}
+      >退出</button>
     </header>
   )
 }

@@ -1,25 +1,31 @@
-// API 客户端：JWT 自动携带 + 统一错误处理
+// API 客户端：httpOnly Cookie 会话 + CSRF 双提交 + 统一错误处理
+// 令牌不再写入 localStorage，浏览器 JS 无法读取 access/refresh token。
 const BASE = '/api/v1'
 
-let accessToken = localStorage.getItem('access_token') || ''
-let csrfToken = localStorage.getItem('csrf_token') || ''
+function readCookie(name: string): string {
+  const m = document.cookie.match(new RegExp('(?:^|; )' + name + '=([^;]*)'))
+  return m ? decodeURIComponent(m[1]) : ''
+}
 
-export function setAuth(access: string, refresh: string, csrf: string) {
-  accessToken = access
-  csrfToken = csrf
-  localStorage.setItem('access_token', access)
-  localStorage.setItem('refresh_token', refresh)
-  localStorage.setItem('csrf_token', csrf)
+let csrfToken = readCookie('zjl_csrf')
+let authenticated = !!csrfToken
+
+export function setAuth(_access?: string, _refresh?: string, csrf?: string) {
+  if (csrf) {
+    csrfToken = csrf
+    document.cookie = `zjl_csrf=${encodeURIComponent(csrf)}; Path=/; SameSite=Lax`
+  }
+  authenticated = true
 }
 
 export function clearAuth() {
-  accessToken = ''
   csrfToken = ''
-  localStorage.clear()
+  authenticated = false
+  document.cookie = 'zjl_csrf=; Max-Age=0; Path=/'
 }
 
 export function isLoggedIn(): boolean {
-  return !!accessToken
+  return authenticated || !!readCookie('zjl_csrf')
 }
 
 export class ApiError extends Error {
@@ -36,17 +42,17 @@ export class ApiError extends Error {
 let refreshPromise: Promise<boolean> | null = null
 
 async function tryRefresh(): Promise<boolean> {
-  const refresh = localStorage.getItem('refresh_token')
-  if (!refresh) return false
+  if (!isLoggedIn()) return false
   try {
     const resp = await fetch(BASE + '/auth/refresh', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refresh_token: refresh }),
+      credentials: 'include',
+      body: JSON.stringify({}),
     })
     if (!resp.ok) return false
     const b = await resp.json()
-    setAuth(b.access_token, b.refresh_token, b.csrf_token)
+    setAuth(undefined, undefined, b.csrf_token)
     return true
   } catch {
     return false
@@ -54,18 +60,20 @@ async function tryRefresh(): Promise<boolean> {
 }
 
 async function req<T = any>(method: string, path: string, data?: any, isRetry = false): Promise<T> {
+  if (!csrfToken) csrfToken = readCookie('zjl_csrf')
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-  if (accessToken) headers.Authorization = `Bearer ${accessToken}`
   if (method !== 'GET') headers['X-Request-Nonce'] = crypto.randomUUID()
   if (method !== 'GET' && csrfToken) headers['X-CSRF-Token'] = csrfToken
 
   const resp = await fetch(BASE + path, {
     method,
     headers,
-    body: data ? JSON.stringify(data) : undefined,
+    credentials: 'include',
+    body: data !== undefined ? JSON.stringify(data) : undefined,
   })
-  if (resp.status === 401 && !isRetry && path !== '/auth/login') {
-    // 尝试用 refresh token 续期后重试一次；失败才清登录态
+  const skipRefresh = path.startsWith('/auth/login') || path.startsWith('/auth/register') || path === '/auth/refresh'
+  if (resp.status === 401 && !isRetry && !skipRefresh) {
+    // 尝试用 httpOnly refresh cookie 续期后重试一次；失败才清登录态
     refreshPromise = refreshPromise || tryRefresh().finally(() => { refreshPromise = null })
     if (await refreshPromise) return req<T>(method, path, data, true)
   }

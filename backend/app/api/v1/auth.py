@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import re
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from backend.app.api.v1.deps import get_current_user
 from backend.app.audit.service import write_audit
+from backend.app.core.config import get_settings
 from backend.app.core.utils import AuthError, DomainError
 from backend.app.crypto.service import decrypt_field, encrypt_field, mask_name
 from backend.app.db.session import get_db
@@ -60,9 +61,52 @@ LAWYER_SELF_REGISTER = {RoleEnum.LAWYER.value}
 # 律师执业证号：17 位数字（司法部统一编码），放宽到 6-30 位数字/字母/连字符兼容历史证号
 _LICENSE_NO_RE = re.compile(r"^[0-9A-Za-z\-]{6,30}$")
 
+ACCESS_COOKIE = "zjl_access_token"
+REFRESH_COOKIE = "zjl_refresh_token"
+CSRF_COOKIE = "zjl_csrf"
+
+
+def _set_auth_cookies(response: Response, access: str, refresh: str, csrf: str) -> None:
+    """浏览器会话 Cookie：access/refresh 为 httpOnly；CSRF 为同源可读双提交令牌。"""
+    settings = get_settings()
+    secure = settings.is_production
+    response.set_cookie(
+        ACCESS_COOKIE,
+        access,
+        max_age=settings.jwt_access_expire_minutes * 60,
+        httponly=True,
+        secure=secure,
+        samesite="lax",
+        path="/",
+    )
+    response.set_cookie(
+        REFRESH_COOKIE,
+        refresh,
+        max_age=settings.jwt_refresh_expire_days * 86400,
+        httponly=True,
+        secure=secure,
+        samesite="lax",
+        path="/api/v1/auth",
+    )
+    response.set_cookie(
+        CSRF_COOKIE,
+        csrf,
+        max_age=settings.jwt_refresh_expire_days * 86400,
+        httponly=False,
+        secure=secure,
+        samesite="lax",
+        path="/",
+    )
+
+
+def _clear_auth_cookies(response: Response) -> None:
+    response.delete_cookie(ACCESS_COOKIE, path="/")
+    response.delete_cookie(REFRESH_COOKIE, path="/api/v1/auth")
+    response.delete_cookie(CSRF_COOKIE, path="/")
+
 
 @router.post("/register", response_model=TokenResponse, summary="用户注册")
-def register(body: RegisterRequest, request: Request, db: Session = Depends(get_db)):
+def register(body: RegisterRequest, request: Request, response: Response, db: Session = Depends(get_db)):
     username = body.username or body.email  # 律师注册只填邮箱时，用户名默认取邮箱
     if db.execute(select(User).where(User.username == username)).first():
         raise DomainError("用户名已存在", code="USERNAME_TAKEN")
@@ -98,6 +142,8 @@ def register(body: RegisterRequest, request: Request, db: Session = Depends(get_
 
     roles = load_user_roles(db, user.id)
     access, refresh = create_token_pair(user, roles)
+    csrf = issue_csrf_token(user.id)
+    _set_auth_cookies(response, access, refresh, csrf)
     write_audit(
         db,
         trace_id=request.state.trace_id,
@@ -109,11 +155,11 @@ def register(body: RegisterRequest, request: Request, db: Session = Depends(get_
         ip=request.client.host if request.client else None,
         detail={"username": username, "roles": roles, "lawyer_self_registered": want_lawyer},
     )
-    return TokenResponse(access_token=access, refresh_token=refresh, csrf_token=issue_csrf_token(user.id))
+    return TokenResponse(access_token=access, refresh_token=refresh, csrf_token=csrf)
 
 
 @router.post("/login", response_model=TokenResponse, summary="登录（含失败锁定）")
-def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
+def login(body: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)):
     check_lock(body.username)  # 已锁定直接拒绝，且不泄露用户是否存在
     # 支持用户名或邮箱登录（律师注册默认用邮箱作为用户名）
     user = db.execute(
@@ -189,6 +235,8 @@ def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
     db.commit()
     roles = load_user_roles(db, user.id)
     access, refresh = create_token_pair(user, roles)
+    csrf = issue_csrf_token(user.id)
+    _set_auth_cookies(response, access, refresh, csrf)
     write_audit(
         db,
         trace_id=request.state.trace_id,
@@ -200,7 +248,7 @@ def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
         ip=request.client.host if request.client else None,
         detail={"mfa": bool(user.mfa_enabled), "recovery_code_used": used_recovery},
     )
-    return TokenResponse(access_token=access, refresh_token=refresh, csrf_token=issue_csrf_token(user.id))
+    return TokenResponse(access_token=access, refresh_token=refresh, csrf_token=csrf)
 
 
 @router.post("/mfa/setup", summary="初始化 TOTP MFA（返回密钥与 otpauth URI）")
@@ -319,8 +367,11 @@ def mfa_disable(
 
 
 @router.post("/refresh", response_model=TokenResponse, summary="刷新令牌")
-def refresh(body: RefreshRequest, request: Request, db: Session = Depends(get_db)):
-    payload = decode_token(body.refresh_token, expected_type="refresh", check_revoked=False)
+def refresh(request: Request, response: Response, body: RefreshRequest | None = None, db: Session = Depends(get_db)):
+    refresh_token = (body.refresh_token if body else None) or request.cookies.get(REFRESH_COOKIE)
+    if not refresh_token:
+        raise AuthError("缺少刷新令牌", code="TOKEN_INVALID")
+    payload = decode_token(refresh_token, expected_type="refresh", check_revoked=False)
     jti = payload["jti"]
     sid = payload.get("sid")
     # 复用检测：已轮换过的 refresh 再次出现 → 判定泄露，吊销整个会话族（SPEC SEC-02）
@@ -350,27 +401,38 @@ def refresh(body: RefreshRequest, request: Request, db: Session = Depends(get_db
     remaining = max(1, int(payload.get("exp", _time.time() + 60) - _time.time()))
     revoke_token(jti, expires_in=remaining)
     mark_refresh_rotated(jti, ttl=remaining)
-    return TokenResponse(access_token=access, refresh_token=new_refresh, csrf_token=issue_csrf_token(user.id))
+    csrf = issue_csrf_token(user.id)
+    _set_auth_cookies(response, access, new_refresh, csrf)
+    return TokenResponse(access_token=access, refresh_token=new_refresh, csrf_token=csrf)
 
 
 @router.post("/logout", summary="登出（令牌吊销）")
-def logout(body: LogoutRequest, request: Request, db: Session = Depends(get_db)):
-    """登出时吊销 refresh token（防重放：注销后旧令牌立即可废）"""
+def logout(
+    request: Request,
+    response: Response,
+    body: LogoutRequest | None = None,
+    db: Session = Depends(get_db),
+):
+    """登出时吊销 refresh token（防重放：注销后旧令牌立即可废）并清理 Cookie"""
+    refresh_token = (body.refresh_token if body else None) or request.cookies.get(REFRESH_COOKIE)
     try:
-        payload = decode_token(body.refresh_token, expected_type="refresh", check_revoked=False)
-        revoke_token(payload["jti"])
-        revoke_session(payload.get("sid"))
-        write_audit(
-            db,
-            trace_id=request.state.trace_id,
-            actor_id=payload["sub"],
-            action="LOGOUT",
-            resource_type="user",
-            resource_id=payload["sub"],
-        )
+        if refresh_token:
+            payload = decode_token(refresh_token, expected_type="refresh", check_revoked=False)
+            revoke_token(payload["jti"])
+            revoke_session(payload.get("sid"))
+            write_audit(
+                db,
+                trace_id=request.state.trace_id,
+                actor_id=payload["sub"],
+                action="LOGOUT",
+                resource_type="user",
+                resource_id=payload["sub"],
+            )
+            db.commit()
     except DomainError:
         # 无效令牌登出不报错（幂等）
         pass
+    _clear_auth_cookies(response)
     return {"message": "已登出"}
 
 
