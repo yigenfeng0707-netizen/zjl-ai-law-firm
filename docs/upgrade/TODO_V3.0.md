@@ -39,6 +39,8 @@
 **目标**：把已完成的 T-15/T-16 代码、知识库与运维能力真正落到生产，建立 staging 与不依赖单点 CI 的发布门禁。
 
 > **2026-12-28 本地准备进展（待执行生产侧）**：已补强 `ops/deploy/deploy_prod.sh`（预检/前端构建/发布前备份/自动迁移/快照与发布元数据）、新增 `ops/deploy/preflight.sh`、`ops/deploy/rollout_kb_prod.sh`、`ops/deploy/smoke_prod.sh`、`ops/ci/gate.sh`、`backend/app/knowledge/verify_rollout.py`；种子新增 `--commercial-draft`（V3.0 LAW-01 商业源入草稿区）；`.env.example` 补齐配置项；`ops/SOP.md` 对齐实际脚本；操作手册见 `docs/upgrade/R1_RUNBOOK.md`。生产迁移/发布/验收待按手册在窗口执行。
+>
+> **本轮未提交加固（仍不视为 R1 完成）**：① 修复 `deploy_prod.sh` 快照漏打 `alembic/`、`alembic.ini` 且忽略 `tar` 失败的问题；② 重构 `rollback_prod.sh` 为先切旧镜像并验证健康、再清理宿主受管目录恢复完整快照（防新旧文件混合树），不自动 downgrade DB；③ 修复 Windows PowerShell 预检误命中 WSL bash，并加 Alembic 单 head 检查；④ PG16 一次性容器完成 `0005→0009` 升级/降级/再升级、`origin/master` 旧 ORM 兼容与 `rollback_prod.sh` mock shell 验证（证据 `quality/reports/migration_rollback_20261228.md`）。注意：回滚到旧容器后禁止执行旧版 `alembic current/upgrade`。R1-02 生产/staging 真实窗口演练仍未执行。
 
 | ID | 任务 | SPEC | 优先级 | 估算 | 依赖 | 验收标准 |
 |---|---|---|---|---|---|---|
@@ -62,7 +64,9 @@
 
 **目标**：拿到真实质量数据；补齐 MFA/Cookie/审计锚定/PIPIA 等推广合规硬门槛；对涉密模型与 CA 签章做决策并落地可行部分。
 
-> **2026-12-28 进展**：R2-04 TOTP MFA 已完成代码与单测（迁移 `0006_user_mfa`；`/auth/mfa/setup|enable|disable`；登录二次验证支持 6 位动态码/一次性恢复码；密钥字段加密、恢复码 HMAC 摘要存储；启用/关闭/失败均写审计；前端登录支持 MFA 提示与工具箱 MFA 设置面板）；R2-05 Cookie 会话已完成：access/refresh 改 httpOnly Cookie（生产 Secure），新增同源 CSRF 双提交校验（Cookie 认证写请求强制），前端移除 localStorage 令牌并支持 Cookie 刷新/登出；R2-06 已完成代码部分：`backend/app/audit/anchor.py` 每日根锚定（全链校验/签名/异地目录复制/离线验签/联库回查）、`verify_chain` 改为全量扫描、`ops/monitor/anchor_audit.sh` 与生产 compose 锚定目录挂载（外部 WORM 凭据与 cron 上线待部署）；R2-07 已完成 `docs/compliance/PIPIA.md` 初评报告（待法务签字与生产演练）；R2-08 已完成代码与单测：关单/全额退款/日终对账接口、发票字段（迁移 `0007_payment_refund`）、支付宝 mock/真实退款调用、前端支付页关单/退款/对账入口（沙箱实测待真实密钥）；R2-09 已完成：`prompt_registry.py` 提示词版本登记表 + `BaseAgent.llm_complete` 运行时记录 prompt_id/version/sha256/model/tier/fallback 至 `agent_runs.model_meta`，生产未登记即拒绝（`PROMPT_VERSION_MISSING`），新增 `docs/upgrade/PROMPT_GOVERNANCE.md`；R2-12 已出基线检查表 `docs/upgrade/SECURITY_BASELINE.md`（主机/密钥项待生产执行）；全量单测 **212 passed**。管理员开启率/生产推广待部署后执行。
+> **2026-12-28 进展**：R2-04 TOTP MFA 已完成代码与单测（迁移 `0006_user_mfa`；`/auth/mfa/setup|enable|disable`；登录二次验证支持 6 位动态码/一次性恢复码；密钥字段加密、恢复码 HMAC 摘要存储；启用/关闭/失败均写审计；前端登录支持 MFA 提示与工具箱 MFA 设置面板）；R2-05 Cookie 会话已完成：access/refresh 改 httpOnly Cookie（生产 Secure），新增同源 CSRF 双提交校验（Cookie 认证写请求强制），前端移除 localStorage 令牌并支持 Cookie 刷新/登出；R2-06 已完成代码部分：`backend/app/audit/anchor.py` 每日根锚定（全链校验/签名/异地目录复制/离线验签/联库回查）、`verify_chain` 改为全量扫描、`ops/monitor/anchor_audit.sh` 与生产 compose 锚定目录挂载（外部 WORM 凭据与 cron 上线待部署）；R2-07 已完成 `docs/compliance/PIPIA.md` 初评报告（待法务签字与生产演练）；R2-08 已完成代码与单测：关单/全额退款/日终对账接口、发票字段（迁移 `0007_payment_refund`）、支付宝 mock/真实退款调用、前端支付页关单/退款/对账入口（沙箱实测待真实密钥）；R2-09 已完成：`prompt_registry.py` 提示词版本登记表 + `BaseAgent.llm_complete` 运行时记录 prompt_id/version/sha256/model/tier/fallback 至 `agent_runs.model_meta`，生产未登记即拒绝（`PROMPT_VERSION_MISSING`），新增 `docs/upgrade/PROMPT_GOVERNANCE.md`；R2-12 已出基线检查表 `docs/upgrade/SECURITY_BASELINE.md`（主机/密钥项待生产执行）；当时全量单测 212 passed；叠加本轮 SECRET/数字员工加固后全量单测 **229 passed、覆盖率 80.14%**、PG16+Redis 集成测试 **9 passed**。管理员开启率/生产推广待部署后执行。
+>
+> **LAW-04 案件级 SECRET 门禁修复（本轮未提交）**：代码审计确认原 `/workbench/cases/start` 固定写入 `Case.level=secret` 却把原始委托交给公域 `IntakeAgent`，不符合铁律⑥。现已落地三层显式拒绝（工作台/建案密级与入参脱敏检查、Celery worker 对存量队列任务兜底拦截并写审计/置 blocked、数字员工绑定 SECRET 案件零 LLM 调用转人工），并允许 `CaseCreateRequest`/`StartRequest` 显式声明 `level="internal"|"public"`。注意：当前底层 Agent 仍按类属性 `internal` 选模型，故即便配置 `LLM_PRIVATE_ENABLED=true` 也不会仅凭开关放行 SECRET，须完成私有模型端到端路由验证（R2-10 后续实施项）。
 
 ### 2.1 真实评测集与门禁
 
@@ -191,6 +195,8 @@
 
 | ID | 任务 | 优先级 | 估算 | 验收/门禁 |
 |---|---|---|---|---|
+> **2026-12-28 加固增量（本地未提交、未部署）**：上述离线报告曾把 `mode: on` 用于确定性 mock 路由，现已将报告标签改为 `deterministic_mock`（最新 `quality/reports/eval_digital_staff_20261228_100125.md`，仍 13/13 PASS）。本轮新增：① 角色独立开关 `DIGITAL_STAFF_INTAKE/CONTRACT_REVIEW/LABOR_ENABLED`；② 3 个角色 prompt 正式登记至 `PROMPT_MANIFEST` 并通过线程隔离注入底层 Agent 调用（`model_meta` 记录 role_prompt_id/version 与组合 system sha256）；③ 每个角色以 QAGate 内部辅助档案收尾（G9/G10 非交付项显式标记不适用，不冒充完整交付门禁），门禁失败丢弃候选答复转人工；④ 消息正文/结果/引用、待办原因和处理结论加密落库；⑤ `request_id` 会话级幂等；⑥ 迁移 `0009` 与独立 `DigitalStaffHandoff` 表——自动升级和手动接管均生成律师待办，合并进 `/workbench/queue`（不伪造 `LawyerDeskAgent` checkpoint），具该案终审权律师可在 `/digital-staff` 查看上下文并结案，前端 API 闭环单测已覆盖。剩余缺口：Playwright 浏览器 E2E、真实 LLM 评测、角色知识 scope 在 RAG 查询层的硬过滤、D-05 真人试点与第 8 节签字。
+
 | D-01 | 后端 `digital_staff` 注册表 + 3 角色配置（接案分诊/合同审查/劳动争议）+ 白名单/敏感度/升级规则 | P1（R3 并行） | 3d | 角色可独立 feature flag；越权/白名单单测；prompt_registry 登记 |
 | D-02 | 受控 API：角色列表/会话/对话任务/人工接管；只走现有 Agent/QAGate；会话与模型元数据审计 | P1 | 4d | 禁止调用 Delivery/签章/知识发布；强制人工召回 100%；幂等/注入/限流/预算测试 |
 | D-03 | 前端角色工作台（角色卡/职责边界/AI 标识/引用/接管/会话记录） | P1 | 5d | E2E：角色→对话→引用→转人工→律师待审；错误边界 |

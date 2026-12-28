@@ -70,7 +70,7 @@
 
 发布前确认：
 
-1. 本机预检：`bash ops/deploy/preflight.sh` 全通过。
+1. 本机预检：在 **Git Bash** 内执行 `bash ops/deploy/preflight.sh` 全通过；若从 Windows PowerShell 启动，用 `& 'C:\Program Files\Git\bin\bash.exe' ops/deploy/preflight.sh`（PowerShell 直接敲 `bash` 可能落到未安装发行版的 WSL）。
 2. 前端为最新构建：`cd frontend && npm run build`（或发布时 `BUILD_FRONTEND=1`）。
 3. 单元测试基线：`.venv/Scripts/python.exe -m pytest tests/unit -q`（Windows Git Bash）或 `.venv/bin/python -m pytest tests/unit -q`。
 
@@ -94,9 +94,12 @@ bash ops/deploy/rollback_prod.sh
 ```
 
 注意：
-- 回滚只恢复代码与镜像，**不会自动 downgrade 数据库迁移**；本次迁移（0005_kb_ops）为增量兼容迁移，旧代码可运行在已迁移库上。
-- 若迁移破坏了旧代码，按 `ops/backup/drill_restore.sh` 与备份恢复流程执行（需维护窗口）。
-- 回滚完成后检查 `smoke_prod.sh`，并由发布负责人记录回滚耗时（目标 ≤5 分钟）。
+- 回滚**不会自动 downgrade 数据库迁移**。本机一次性 PG16 演练已验证 `0005 → 0009` 升级、`0009 → 0005` 降级、再升级均通过，`origin/master`（`5877793`）旧 ORM 在新库上读写与默认值正常（证据：`quality/reports/migration_rollback_20261228.md`）。
+- **回滚到旧镜像后禁止在旧容器内执行 `alembic current` / `alembic upgrade`**：数据库版本号（0006–0009）不在旧镜像的迁移脚本目录中，会报 `Can't locate revision`。需要查询库版本时执行 `docker exec <postgres容器> psql -U postgres -d zjl_law -c 'SELECT version_num FROM alembic_version;'`。
+- 回滚顺序已改为：先切回旧镜像并确认 HTTP 健康（失败不动宿主代码），再清理宿主受管代码目录并恢复完整快照（含 `alembic/`、`alembic.ini`），成功后消费本次快照。
+- 迁移漂移校验 `alembic check` 当前因历史索引命名/timestamptz 对比差异会失败，**不要把它作为发布窗口临时门禁**；后续单独迁移收敛。
+- Cookie 会话（R2-05）与 MFA（R2-04）上线后，回滚到旧密码/令牌认证时前端静态文件会随快照一起回退，需提示用户重新登录。
+- 若迁移破坏业务语义或数据，按 `ops/backup/drill_restore.sh` 与备份恢复流程执行（需维护窗口）。回滚完成后检查 `smoke_prod.sh`，并记录回滚耗时（目标 ≤5 分钟）。
 
 验收证据：`releases/` 下快照存在；`release.txt` 含 git sha/时间；回滚演练记录归档。
 
@@ -106,7 +109,7 @@ bash ops/deploy/rollback_prod.sh
 
 ### 3.1 首次上线（部署完成后执行）
 
-前置：`.env` 已配置真实 embedding 端点（`LLM_EMBED_*` / 兼容配置），生产 `ENV=production`，预算足够；已走完第 2 节发布（含 0005 迁移与 T-16 前端）。
+前置：`.env` 已配置真实 embedding 端点（`LLM_EMBED_*` / 兼容配置），生产 `ENV=production`，预算足够；已走完第 2 节发布（含 `0005–0009` 迁移与 T-16 前端）。
 
 ```bash
 bash ops/deploy/rollout_kb_prod.sh

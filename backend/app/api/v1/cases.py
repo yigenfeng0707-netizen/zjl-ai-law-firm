@@ -96,7 +96,7 @@ def create_case(
         risk_level=risk,
         force_manual=body.force_manual,
         description=body.description,
-        level="secret",
+        level=body.level,
     )
     db.add(case)
     db.flush()
@@ -118,7 +118,7 @@ def create_case(
         action="CASE_CREATE",
         resource_type="case",
         resource_id=case.id,
-        detail={"case_no": case.case_no, "risk": risk.value, "force_manual": case.force_manual},
+        detail={"case_no": case.case_no, "risk": risk.value, "level": body.level, "force_manual": case.force_manual},
     )
     db.commit()
     db.refresh(case)

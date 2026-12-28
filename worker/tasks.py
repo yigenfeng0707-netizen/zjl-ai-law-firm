@@ -50,6 +50,41 @@ def run_case_pipeline(
     - 降级：human_degrade → case_ops 标记 blocked
     """
     logger.info("pipeline_start", case_id=case_id, trace_id=trace_id, attempt=self.request.retries + 1)
+
+    # Worker 层密级兜底：覆盖历史已入队或被重复触发的 SECRET 案件，绝不重试进入公域主图
+    from backend.app.core.utils import DomainError
+    from backend.app.crypto.service import ensure_case_llm_allowed
+    from backend.app.db.session import get_session_sync
+    from backend.app.models import Case
+
+    db = get_session_sync()
+    try:
+        case_row = db.get(Case, case_id)
+        if case_row is None:
+            logger.error("pipeline_case_missing", case_id=case_id)
+            return {"case_id": case_id, "status": "case_not_found", "rejected": True}
+        try:
+            ensure_case_llm_allowed(case_row.level)
+        except DomainError as e:
+            case_row.status = "blocked"
+            db.commit()
+            from backend.app.audit.service import write_audit
+
+            write_audit(
+                db,
+                trace_id=trace_id or f"trc_{case_id}",
+                actor_id=None,
+                action="PIPELINE_SECRET_REJECTED",
+                resource_type="case",
+                resource_id=case_id,
+                detail={"level": str(getattr(case_row.level, "value", case_row.level)), "reason": str(e)[:200]},
+            )
+            db.commit()
+            logger.warning("pipeline_secret_rejected", case_id=case_id, code=e.code)
+            return {"case_id": case_id, "status": "rejected_secret", "rejected": True, "degraded": False}
+    finally:
+        db.close()
+
     try:
         from orchestrator.graph import CaseGraphState, get_compiled_graph, run_with_resume
 

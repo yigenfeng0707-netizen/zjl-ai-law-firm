@@ -182,6 +182,23 @@ def assert_not_secret_to_public(level: str, destination: str) -> None:
         )
 
 
+def ensure_case_llm_allowed(case_level: Any) -> None:
+    """案件级公域模型门禁：SECRET 一律显式拒绝，不静默降级到公域。
+
+    当前底层 Agent 尚未按案件 level 动态下发 secret 敏感度，因此即使配置了私有模型开关，
+    也不能仅凭开关放行 SECRET；R2-10 完成端到端私有路由验证前统一拒绝。
+    """
+    from backend.app.core.utils import DomainError
+
+    value = getattr(case_level, "value", case_level)
+    value = str(value or "secret").lower()
+    if value == "secret":
+        raise DomainError(
+            "涉密案件（SECRET）禁止调用公域模型；私有模型端到端路由未验证前保持显式拒绝，请转线下人工处理",
+            code="SECRET_MODEL_UNAVAILABLE",
+        )
+
+
 def classify_text(text: str) -> str:
     """简单敏感探测：命中模式判定涉密，交由 GovernanceAgent 复核（阶段二）"""
     if _ID_CARD_RE.search(text or "") or _BANK_RE.search(text or ""):

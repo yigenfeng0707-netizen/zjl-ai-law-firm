@@ -33,6 +33,13 @@ class TestPromptManifest:
             "DraftAgent",
         }
         assert expected <= set(PROMPT_MANIFEST)
+        from backend.app.agents.prompt_registry import get_prompt_by_id
+        from backend.app.digital_staff.registry import ROLES
+
+        for role in ROLES.values():
+            meta = get_prompt_by_id(role.prompt_id)
+            assert meta is not None and meta.version == role.prompt_version
+            assert role.workflow_nodes[-1] == "qa_gate"
         assert len(manifest_digest()) == 64
 
     def test_manifest_json_cli(self, capsys):

@@ -1,14 +1,15 @@
 """数字员工受控执行服务（V3.0 D1）
 
-- 只运行角色注册表声明的工作流节点（白名单顺序执行）
-- 统一注入强制人工关键词、降级/冲突/高风险/引用违规触发转人工
+- 只运行角色注册表声明的白名单节点，所有角色以 QAGate 输出门禁收尾
+- 统一注入强制人工关键词、涉密文本/强制人工案件前置拦截与降级转人工
 - 不调用 delivery/lawyer_desk/finance/case_ops 等终态节点
-- 每次执行沿用 BaseAgent 幂等/超时/熔断/审计；元数据写入 AgentRun.model_meta
+- 每次执行沿用 BaseAgent 幂等/超时/熔断/审计；角色提示词与模型元数据写入 AgentRun.model_meta
 """
 
 from __future__ import annotations
 
 import json
+import re
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -16,8 +17,9 @@ from sqlalchemy.orm import Session
 from backend.app.agents import get_agent
 from backend.app.agents.base import AgentContext
 from backend.app.core.utils import DomainError
+from backend.app.crypto.service import classify_text, desensitize
 from backend.app.digital_staff.registry import BANNED_WORKFLOW_NODES, DigitalStaffRole
-from backend.app.models import AgentRun
+from backend.app.models import AgentRun, Case
 
 RESULT_KEYS = (
     "intake_result",
@@ -27,7 +29,10 @@ RESULT_KEYS = (
     "ontology_result",
     "research_result",
     "risk_result",
+    "gate_result",
 )
+
+_SECRET_ID_RE = re.compile(r"(?<!\d)(?:\d{15}|\d{17}[\dXx])(?!\d)")
 
 
 def _latest_model_meta(db: Session, case_id: str, agent_name: str) -> dict | None:
@@ -66,11 +71,16 @@ def _build_reply(role: DigitalStaffRole, results: dict, escalated: bool, reason:
         risk = results.get("risk_result") or {}
         citations = research.get("citations") or []
         risks = risk.get("risks") or []
-        body = (
-            f"[{role.display_name}] 已完成内部辅助分析：检索依据 {len(citations)} 条，"
-            f"识别风险 {len(risks)} 项，最高等级 {risk.get('top_severity') or 'unknown'}。"
-            "结果仅供内部参考，须执业律师复核。"
+        risk_names = (
+            "、".join(f"{r.get('name', '风险')}（{r.get('severity', 'unknown')}）" for r in risks[:5]) or "未单列"
         )
+        body = (
+            f"[{role.display_name}] 内部辅助分析（须执业律师复核）：检索依据 {len(citations)} 条，"
+            f"识别风险 {len(risks)} 项：{risk_names}。"
+        )
+        report = (research.get("report") or "").strip()
+        if report:
+            body += f"\n检索依据摘要：{report[:1200]}"
     return f"{body}\n{role.output_disclaimer}"
 
 
@@ -82,35 +92,63 @@ def run_role_workflow(
     trace_id: str,
     db: Session,
 ) -> dict:
-    """按角色白名单顺序执行现有 Agent，并返回结构化结果与转人工判定。"""
+    """按角色白名单执行现有 Agent 与 QAGate；前置拦截不调用任何 LLM。"""
     for node in role.workflow_nodes:
         if node in BANNED_WORKFLOW_NODES:
             raise DomainError(f"角色工作流包含禁止节点: {node}", code="DIGITAL_STAFF_NODE_FORBIDDEN")
 
-    # 安全前置：提示注入检测（先于一切 Agent 调用；宁拦不错）
     from backend.app.security.prompt_guard import detect_prompt_injection
 
+    case = db.get(Case, case_id)
     escalation_reason: str | None = None
-    injection_hits = detect_prompt_injection(message)
+
+    # 安全前置：案件密级、强制人工标记、提示注入、涉密标识检测均先于任何 Agent/LLM 调用
+    case_level = str(getattr(case.level, "value", case.level) or "secret").lower() if case is not None else "internal"
+    if case_level == "secret":
+        escalation_reason = "案件密级为 SECRET，公域模型不可用，已拒绝调用并转人工线下处理"
+    elif case is not None and case.force_manual:
+        escalation_reason = "案件已标记强制人工，已拒绝自动化分析并转律师处理"
+
+    injection_hits = [] if escalation_reason else detect_prompt_injection(message)
     if injection_hits:
         escalation_reason = f"检测到疑似提示注入指令（{','.join(injection_hits[:3])}），已拦截并转人工"
+
+    if not escalation_reason and (classify_text(message) == "secret" or _SECRET_ID_RE.search(message)):
+        escalation_reason = "输入含身份证号/银行卡号等涉密字段，已拒绝发送公域模型并转人工脱敏处理"
 
     if not escalation_reason:
         keyword_hits = [kw for kw in role.escalation_keywords if kw and kw in message]
         if keyword_hits:
             escalation_reason = f"命中强制转人工关键词：{', '.join(keyword_hits[:5])}"
 
+    # 进入 Agent 前先做确定性脱敏；原始消息仅加密落库于会话表
+    safe_message = desensitize(message) or ""
     state: dict = {
         "case_id": case_id,
         "trace_id": trace_id,
-        "client_input": {"description": message},
+        "client_input": {"description": safe_message},
+        "force_manual": bool(case.force_manual) if case else False,
     }
     model_meta: dict[str, dict | None] = {}
 
+    def agent_ctx() -> AgentContext:
+        return AgentContext(
+            case_id=case_id,
+            trace_id=trace_id,
+            db=db,
+            extras={
+                "role_prompt": role.prompt_text,
+                "role_prompt_id": role.prompt_id,
+                "role_prompt_version": role.prompt_version,
+            },
+        )
+
     if not escalation_reason:
         for node in role.workflow_nodes:
+            if node == "qa_gate":
+                continue
             agent = get_agent(node)
-            ctx = AgentContext(case_id=case_id, trace_id=trace_id, db=db)
+            ctx = agent_ctx()
             try:
                 updates = agent.execute(state, ctx) or {}
             except DomainError as e:
@@ -160,6 +198,27 @@ def run_role_workflow(
         risk = state.get("risk_result") or {}
         if risk.get("top_severity") in ("high", "critical"):
             escalation_reason = f"风险等级 {risk.get('top_severity')}，强制转人工复核"
+
+    # 非升级候选输出统一经 QAGate（内部辅助档案）；门禁不通过则不返回候选正文
+    if not escalation_reason:
+        try:
+            gate_state = {
+                **state,
+                "candidate_text": _build_reply(role, {k: state[k] for k in RESULT_KEYS if state.get(k)}, False, None),
+                "gate_profile": "digital_staff_internal",
+                "role_requires_research": "research" in role.workflow_nodes,
+            }
+            gate_updates = get_agent("qa_gate").execute(gate_state, agent_ctx()) or {}
+            state.update(gate_updates)
+            gate_meta = _latest_model_meta(db, case_id, "QAGateAgent")
+            if gate_meta is not None:
+                model_meta["qa_gate"] = gate_meta
+            gate_result = state.get("gate_result") or {}
+            if not gate_result.get("passed"):
+                failed = ",".join(gate_result.get("failed_gates") or [])
+                escalation_reason = f"质量门禁未通过（{failed or '未知项'}），已转人工复核"
+        except Exception as e:  # noqa: BLE001 门禁异常必须失败安全
+            escalation_reason = f"质量门禁执行异常（{type(e).__name__}），已转人工复核"
 
     results = {k: state[k] for k in RESULT_KEYS if state.get(k)}
     reply = _build_reply(role, results, bool(escalation_reason), escalation_reason)

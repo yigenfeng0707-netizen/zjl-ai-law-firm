@@ -41,6 +41,28 @@ PROMPT_MANIFEST: dict[str, PromptMeta] = {
         "research.summarize", "1.0", "项目技术负责人（基线登记）", "2026-12-28", "检索报告摘要"
     ),
     "DraftAgent": PromptMeta("draft.fill", "1.0", "项目技术负责人（基线登记）", "2026-12-28", "模板占位填充"),
+    # 数字员工角色提示词（追加到底层 Agent system 提示，保留 SECURITY_SYSTEM_PROMPT 在末尾）
+    "DigitalStaffRole:intake_assistant": PromptMeta(
+        "digital_staff.intake_assistant",
+        "1.1",
+        "项目技术负责人（工程登记，合规签字待办）",
+        "2026-12-28",
+        "接案分诊助理内部受控角色约束",
+    ),
+    "DigitalStaffRole:contract_review_assistant": PromptMeta(
+        "digital_staff.contract_review_assistant",
+        "1.1",
+        "项目技术负责人（工程登记，合规签字待办）",
+        "2026-12-28",
+        "合同审查助理内部受控角色约束",
+    ),
+    "DigitalStaffRole:labor_assistant": PromptMeta(
+        "digital_staff.labor_assistant",
+        "1.1",
+        "项目技术负责人（工程登记，合规签字待办）",
+        "2026-12-28",
+        "劳动争议专项助理内部受控角色约束",
+    ),
 }
 
 _VERSION_RE = re.compile(r"^\d+\.\d+$")
@@ -49,6 +71,13 @@ _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 def get_prompt_meta(agent_name: str) -> PromptMeta | None:
     return PROMPT_MANIFEST.get(agent_name)
+
+
+def get_prompt_by_id(prompt_id: str) -> PromptMeta | None:
+    for meta in PROMPT_MANIFEST.values():
+        if meta.prompt_id == prompt_id:
+            return meta
+    return None
 
 
 def manifest_digest() -> str:

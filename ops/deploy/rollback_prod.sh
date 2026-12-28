@@ -1,48 +1,68 @@
 #!/usr/bin/env bash
-# 紫荆莲AI律所 — 生产回滚（SPEC SRE-02 / V3.0 OPS-02）
-# 回滚到最近一次发布前的镜像与静态产物快照（保留最近 3 个版本）
-# 注意：只回滚代码与镜像；数据库迁移默认不自动 downgrade（迁移必须向后兼容）。
-#       若新迁移破坏了旧代码，应先恢复部署前备份（releases 同日的 backups/*.sql.gz）。
-# 用法：bash ops/deploy/rollback_prod.sh
+# 紫荆莲AI律所 — 生产一键回滚（恢复到上一个镜像 tag + 快照文件）
+# 原则：先切回旧镜像并确认 API/Web 健康，再清理并恢复宿主机快照，避免“半回滚混合树”
+# 注意：数据库迁移不自动 downgrade；0006–0009 兼容性矩阵见 docs/upgrade/R1_RUNBOOK.md
+# 用法：bash ops/deploy/rollback_prod.sh [快照时间戳目录名，默认最近一次]
 set -euo pipefail
 
 HOST="${ZJL_PROD_HOST:-root@47.98.35.86}"
 DIR="${ZJL_PROD_DIR:-/opt/zjl-law-firm}"
-HEALTH_URL="${ZJL_HEALTH_URL:-https://dash.opcopcos.cn/api/v1/health}"
+TARGET="${1:-}"
 SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=10)
-ssh_prod() { ssh "${SSH_OPTS[@]}" "$HOST" "$@"; }
 
-echo "[1/5] 定位最近快照并回滚镜像/静态产物"
-ssh_prod "set -euo pipefail; cd '$DIR'
-[ -f releases/.latest ] || { echo 'ERROR: 无可用快照'; exit 1; }
-TS=\$(cat releases/.latest)
-[ -d \"releases/\$TS\" ] || { echo \"ERROR: 快照不存在: \$TS\"; exit 1; }
-TAG=\$(cat \"releases/\$TS/image_tag\")
-PREV=\$(cat \"releases/\$TS/previous_sha\" 2>/dev/null || echo unknown)
-echo \"  回滚快照: \$TS (image: \$TAG, 回滚后基线: \$PREV)\"
-docker image inspect \"\$TAG\" >/dev/null 2>&1 || { echo \"ERROR: 镜像不存在: \$TAG\"; exit 1; }
-tar -xzf \"releases/\$TS/code.tar.gz\" -C '$DIR'
-docker tag \"\$TAG\" zjl-api:latest
-docker compose -f docker-compose.prod.yml up -d --force-recreate api worker 2>&1 | tail -4
-if [ \"\$PREV\" != unknown ]; then echo \"\$PREV\" > releases/.current_sha; fi
-rm -rf \"releases/\$TS\"
-NEW=\$(ls -1dt releases/2* 2>/dev/null | head -1 || true)
-if [ -n \"\$NEW\" ]; then basename \"\$NEW\" > releases/.latest; else rm -f releases/.latest; fi"
+ssh "${SSH_OPTS[@]}" "$HOST" bash -s -- "$DIR" "$TARGET" <<'REMOTE'
+set -euo pipefail
+DIR="$1"; TARGET="$2"
+cd "$DIR"
+[ -f releases/.latest ] || { echo "ERROR: 无发布快照 releases/.latest" >&2; exit 1; }
+RAW_SNAP="${TARGET:-$(cat releases/.latest)}"
+case "$RAW_SNAP" in
+  releases/*) SNAP="$RAW_SNAP" ;;
+  *) SNAP="releases/$RAW_SNAP" ;;
+esac
+[ -d "$SNAP" ] || { echo "ERROR: 快照目录不存在 $SNAP" >&2; exit 1; }
+[ -s "$SNAP/image_tag" ] || { echo "ERROR: 快照无上一版镜像 tag（首次部署无旧镜像可回退）" >&2; exit 1; }
+TAG="$(cat "$SNAP/image_tag")"
+docker image inspect "$TAG" >/dev/null 2>&1 || { echo "ERROR: 回滚镜像不存在 $TAG" >&2; exit 1; }
+[ -f "$SNAP/code.tar.gz" ] || { echo "ERROR: 缺少快照归档 $SNAP/code.tar.gz" >&2; exit 1; }
+tar -tzf "$SNAP/code.tar.gz" >/dev/null || { echo "ERROR: 快照归档损坏" >&2; exit 1; }
 
-echo "[2/5] 重载 Nginx"
-ssh_prod "docker exec zjl-web nginx -t >/dev/null 2>&1 && docker exec zjl-web nginx -s reload && echo '  nginx reloaded' || true"
+# 当前镜像先保留一个 before-rollback tag，便于二次恢复
+if docker image inspect zjl-api:latest >/dev/null 2>&1; then
+  docker tag zjl-api:latest "zjl-api:failed-$(date +%Y%m%d_%H%M%S)" || true
+fi
 
-echo "[3/5] 等待容器健康"
-ssh_prod "for i in \$(seq 1 24); do
-  a=\$(docker inspect -f '{{.State.Health.Status}}' zjl-api 2>/dev/null || echo none)
-  w=\$(docker inspect -f '{{.State.Health.Status}}' zjl-worker 2>/dev/null || echo none)
-  [ \"\$a\" = healthy ] && [ \"\$w\" = healthy ] && break
-  sleep 5
+echo "== 1/4 切回旧镜像 api/worker 并验证运行健康 =="
+docker tag "$TAG" zjl-api:latest
+docker compose -f docker-compose.prod.yml up -d --no-deps api worker
+for i in $(seq 1 20); do
+  if curl -fsS -m 3 http://localhost:8000/api/v1/health >/dev/null 2>&1; then
+    break
+  fi
+  [ "$i" = "20" ] && { echo "ERROR: 旧镜像回滚后健康检查失败，未改动宿主机代码目录" >&2; exit 1; }
+  sleep 3
 done
-echo \"api=\$a worker=\$w\"
-[ \"\$a\" = healthy ] && [ \"\$w\" = healthy ] || { echo 'ERROR: 回滚后容器未达 healthy'; exit 1; }"
 
-echo "[4/5] 公网健康校验"
-curl -fsS -m 15 "$HEALTH_URL"; echo
+echo "== 2/4 原子清理并恢复宿主机快照（容器代码已烘焙在镜像内）=="
+RESTORE="$SNAP/restore_tree"
+rm -rf "$RESTORE"
+mkdir -p "$RESTORE"
+tar -xzf "$SNAP/code.tar.gz" -C "$RESTORE"
+for d in backend orchestrator worker alembic; do
+  if [ -d "$RESTORE/$d" ]; then rm -rf "$DIR/$d"; fi
+done
+if [ -d "$RESTORE/frontend/dist" ]; then rm -rf "$DIR/frontend/dist"; fi
+tar -C "$RESTORE" -cf - . | tar -C "$DIR" -xf -
+rm -rf "$RESTORE"
 
-echo "[5/5] 回滚完成（数据库迁移如需回退请走备份恢复演练流程）"
+echo "== 3/4 重载 nginx 并复核 API/Web/Compose =="
+docker compose -f docker-compose.prod.yml exec -T web nginx -t
+docker compose -f docker-compose.prod.yml exec -T web nginx -s reload
+curl -fsS -m 10 http://localhost:8000/api/v1/health >/dev/null
+curl -fsS -m 10 -o /dev/null http://localhost/
+PREV="$(basename "$SNAP")"
+echo "$PREV" > releases/.current_sha
+# 成功后消费本次快照，使再次执行回滚可指向更早一份快照
+rm -rf "$SNAP"
+echo "== 4/4 回滚完成 ✅（恢复镜像: $TAG；数据库 schema 保持当前版本，未执行 downgrade）=="
+REMOTE

@@ -98,6 +98,9 @@ class Settings(BaseSettings):
 
     # ---- 数字员工（AI 律师助理，仅内部受控使用）----
     digital_staff_enabled: bool = True  # 总开关；紧急停用可设 false
+    digital_staff_intake_enabled: bool = True  # 接案分诊助理独立开关
+    digital_staff_contract_review_enabled: bool = True  # 合同审查助理独立开关
+    digital_staff_labor_enabled: bool = True  # 劳动争议专项助理独立开关
 
     # ---- 审计 ----
     audit_retention_days: int = 180

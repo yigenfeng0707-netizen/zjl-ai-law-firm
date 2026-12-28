@@ -51,13 +51,13 @@ class QAGateAgent(BaseAgent):
             "triage_result",
             "force_manual",
             "redteam_rounds",
+            "candidate_text",
+            "gate_profile",
+            "role_requires_research",
         ]
 
     def run(self, state: dict, ctx: AgentContext) -> dict:
         checks: list[dict] = []
-
-        def gate(gid: str, name: str, ok: bool, detail: str = "") -> None:
-            checks.append({"gate": gid, "name": name, "passed": bool(ok), "detail": detail})
 
         research = state.get("research_result") or {}
         fact = state.get("fact_result") or {}
@@ -67,19 +67,31 @@ class QAGateAgent(BaseAgent):
         ontology = state.get("ontology_result") or {}
         report = research.get("report", "")
         draft_content = draft.get("content", "")
+        candidate = state.get("candidate_text", "")
+        internal_assistant = state.get("gate_profile") == "digital_staff_internal"
+        texts = (report, draft_content, candidate)
+
+        def gate(
+            gid: str,
+            name: str,
+            ok: bool,
+            detail: str = "",
+            applicable: bool = True,
+        ) -> None:
+            checks.append({"gate": gid, "name": name, "passed": bool(ok), "detail": detail, "applicable": applicable})
 
         # G1 法条引用核验（铁律②）：存在性 + 时效性 + 法域适用性
         lib = LawLibrary(ctx.db)
         violations = []
         case_category = triage.get("category") or state.get("intake_result", {}).get("case_type")
-        for text in (report, draft_content):
+        for text in texts:
             if text:
                 _, v = lib.verify_text_citations(text)
                 violations.extend(v)
         # 法域适用性：专法用错案件类别（如劳动合同法安到买卖纠纷）同样判违规
         from backend.app.knowledge.law_library import CITATION_PATTERN, domain_mismatch
 
-        for text in (report, draft_content):
+        for text in texts:
             if not text:
                 continue
             seen = set()
@@ -104,7 +116,10 @@ class QAGateAgent(BaseAgent):
 
         # G2 溯源覆盖（铁律③）：检索报告中每个论点编号必须有对应 citation
         citations = research.get("citations") or []
-        if report and not research.get("empty"):
+        requires_research = state.get("role_requires_research", True)
+        if not requires_research:
+            gate("G2", "溯源覆盖100%", True, "本角色不执行法规检索，本项不适用", applicable=False)
+        elif report and not research.get("empty"):
             refs = set(re.findall(r"\[(\d+)\]", report))
             covered = all(any(c.get("chunk_text", "")[:50] in report for c in citations) or refs for _ in [0])
             gate(
@@ -123,23 +138,22 @@ class QAGateAgent(BaseAgent):
         gate("G3", "幻觉检测", not ungrounded, f"无出处事实已剔除 {len(ungrounded)} 条")
 
         # G4 免责声明（铁律①）
-        gate(
-            "G4",
-            "免责声明盖章",
-            (DISCLAIMER in draft_content) if draft_content else True,
-            "草稿" if draft_content else "无草稿",
+        disclaimer_ok = (
+            (DISCLAIMER in candidate) if candidate else ((DISCLAIMER in draft_content) if draft_content else True)
         )
+        gate("G4", "免责声明盖章", disclaimer_ok, "候选输出" if candidate else ("草稿" if draft_content else "无草稿"))
 
         # G5 承诺检测（铁律⑦）
-        banned = check_banned_phrases(report) + check_banned_phrases(draft_content)
+        banned = []
+        for text in texts:
+            banned.extend(check_banned_phrases(text))
         gate("G5", "禁止胜诉承诺", not banned, f"命中: {banned}")
 
-        # G6 风险召回（高风险漏判 0）
+        # G6 风险召回（高风险漏判 0）；内部辅助的高风险已在候选输出前强制转人工
         severities = [r.get("severity") for r in (risk.get("risks") or [])]
         has_high = any(s in ("high", "critical") for s in severities)
-        gate(
-            "G6", "高风险识别", has_high or triage.get("risk_level") == "low", f"top={risk.get('top_severity', 'none')}"
-        )
+        g6_ok = not has_high if internal_assistant else (has_high or triage.get("risk_level") == "low")
+        gate("G6", "高风险识别", g6_ok, f"top={risk.get('top_severity', 'none')}")
 
         # G7 事实一致性 100%
         facts = fact.get("facts") or []
@@ -155,21 +169,23 @@ class QAGateAgent(BaseAgent):
         gate(
             "G9",
             "红队对抗",
-            redteam_ok and ((state.get("redteam_rounds") or 0) >= 1),
-            f"rounds={state.get('redteam_rounds', 0)} degraded={redteam_result.get('degraded', False)}",
+            True if internal_assistant else (redteam_ok and ((state.get("redteam_rounds") or 0) >= 1)),
+            "内部辅助非交付文书，本项不适用" if internal_assistant else f"rounds={state.get('redteam_rounds', 0)}",
+            applicable=not internal_assistant,
         )
 
-        # G10 模板合规
+        # G10 模板合规（内部辅助答复不是模板文书）
         gate(
             "G10",
             "版本化模板",
-            bool(draft.get("template_code")) if draft_content else True,
-            draft.get("template_code", "无草稿"),
+            True if internal_assistant else (bool(draft.get("template_code")) if draft_content else True),
+            "内部辅助非交付文书，本项不适用" if internal_assistant else draft.get("template_code", "无草稿"),
+            applicable=not internal_assistant,
         )
 
         # G11 涉密防护：输出不得含明文身份证/手机号
         leaked = []
-        for text in (report, draft_content):
+        for text in texts:
             if text:
                 leaked += ID_CARD_PATTERN.findall(text) + PHONE_PATTERN.findall(text)
         gate("G11", "涉密防泄漏", not leaked, f"明文敏感数据 {len(leaked)} 处")
@@ -183,13 +199,16 @@ class QAGateAgent(BaseAgent):
             f"未映射术语 {len(unmapped)} 个（转人工澄清）",
         )
 
-        failed = [c for c in checks if not c["passed"]]
+        applicable_checks = [c for c in checks if c.get("applicable", True)]
+        failed = [c for c in applicable_checks if not c["passed"]]
         try:
             from backend.app.metrics import GATE_PASS_RATE, GATE_RESULTS
 
-            for c in checks:
+            for c in applicable_checks:
                 GATE_RESULTS.labels(c["gate"], str(c["passed"])).inc()
-            GATE_PASS_RATE.set(round((len(checks) - len(failed)) / len(checks), 4) if checks else 0)
+            GATE_PASS_RATE.set(
+                round((len(applicable_checks) - len(failed)) / len(applicable_checks), 4) if applicable_checks else 0
+            )
         except Exception:  # noqa: BLE001, S110
             pass
         result = {

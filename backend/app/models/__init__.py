@@ -759,7 +759,29 @@ class DigitalStaffMessage(Base):
     citations_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     model_meta_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     escalated: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    request_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (UniqueConstraint("session_id", "request_id", name="uq_dsm_session_request"),)
+
+
+class DigitalStaffHandoff(TimestampMixin, Base):
+    """数字员工转人工待办（独立于 LangGraph 终审 interrupt，不触发案件交付恢复）"""
+
+    __tablename__ = "digital_staff_handoffs"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: gen_id("dsh_"))
+    session_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    role_code: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    case_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)  # Fernet 密文
+    status: Mapped[str] = mapped_column(String(16), default="open", index=True, nullable=False)  # open / resolved
+    created_by: Mapped[str] = mapped_column(String(64), nullable=False)
+    resolved_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    resolution_note: Mapped[str | None] = mapped_column(Text, nullable=True)  # Fernet 密文
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (UniqueConstraint("session_id", name="uq_dsh_session_id"),)
 
 
 # ================= 模型迁移说明 =================

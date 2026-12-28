@@ -150,6 +150,7 @@ export function Login() {
 export function Cases() {
   const [items, setItems] = useState<CaseItem[]>([])
   const [description, setDescription] = useState('')
+  const [caseLevel, setCaseLevel] = useState('secret')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
   const [reviewStatus, setReviewStatus] = useState<string | null>(null)
@@ -174,7 +175,7 @@ export function Cases() {
     if (description.length < 10) { setMsg('委托描述至少 10 字'); return }
     setBusy(true); setMsg('案件创建中…')
     try {
-      const b = await api.post<{ case_id: string; case_no: string; queued: boolean }>('/workbench/cases/start', { description })
+      const b = await api.post<{ case_id: string; case_no: string; queued: boolean }>('/workbench/cases/start', { description, level: caseLevel })
       setDescription('')
       setBusy(false)
       setMsg(`案件 ${b.case_no} 已创建，AI 编排中…`)
@@ -220,20 +221,37 @@ export function Cases() {
       )}
       <form className="card" onSubmit={start}>
         <h3>发起新案件编排</h3>
+        <div className="row" style={{ gap: 8, alignItems: 'center', marginBottom: 8 }}>
+          <label>委托材料密级</label>
+          <select value={caseLevel} onChange={e => setCaseLevel(e.target.value)}>
+            <option value="secret">涉密 SECRET（默认：不调公域模型，转线下人工）</option>
+            <option value="internal">内部 INTERNAL（已脱敏、非涉密，可走内部受控模型）</option>
+            <option value="public">公开 PUBLIC（不含客户隐私或商业秘密）</option>
+          </select>
+        </div>
         <textarea rows={4} placeholder="委托描述（如：我于2024年1月入职某公司，未签订书面劳动合同，拖欠工资…）"
           value={description} onChange={e => setDescription(e.target.value)} />
         <button disabled={busy}>{busy ? '执行中…' : '发起编排'}</button>
+        <p className="hint">铁律⑥：涉密案件默认拒绝公域编排；身份证/银行卡等未脱敏字段即使声明内部级也会被拒绝。</p>
         {msg && <p className="hint">{msg}</p>}
       </form>
       <h2>待办审批（{items.length}）</h2>
       {items.length === 0 && <p className="hint">暂无待审批案件</p>}
-      {items.map(c => (
-        <Link key={c.case_id} to={`/cases/${c.case_id}`} className="card row">
-          <span className="badge" style={{ background: RISK_COLOR[c.risk_level || 'low'] }}>{c.risk_level}</span>
-          <span>{c.case_no}</span>
-          <span className="muted">{c.title}</span>
-        </Link>
-      ))}
+      {items.map((c: any) => {
+        const isHandoff = c.kind === 'digital_staff_handoff'
+        const to = isHandoff
+          ? `/digital-staff?role_code=${encodeURIComponent(c.role_code)}&session_id=${encodeURIComponent(c.session_id)}`
+          : `/cases/${c.case_id}`
+        return (
+          <Link key={c.queue_key || c.case_id} to={to} className="card row">
+            <span className="badge" style={{ background: isHandoff ? '#b45309' : RISK_COLOR[c.risk_level || 'low'] }}>
+              {isHandoff ? '助理转人工' : c.risk_level}
+            </span>
+            <span>{c.case_no}</span>
+            <span className="muted">{c.title}{isHandoff && c.handoff_reason ? ` · ${c.handoff_reason}` : ''}</span>
+          </Link>
+        )
+      })}
     </div>
   )
 }

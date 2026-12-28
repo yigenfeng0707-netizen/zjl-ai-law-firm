@@ -162,12 +162,18 @@ class BaseAgent:
 
         def target():
             _LLM_META.calls = ctx.extras["_llm_calls"]
+            _LLM_META.role_prompt = ctx.extras.get("role_prompt")
+            _LLM_META.role_prompt_id = ctx.extras.get("role_prompt_id")
+            _LLM_META.role_prompt_version = ctx.extras.get("role_prompt_version")
             try:
                 result.update(self.run(state, ctx) or {})
             except BaseException as e:  # noqa: BLE001 线程内捕获后转主线程
                 error.append(e)
             finally:
                 _LLM_META.calls = None
+                _LLM_META.role_prompt = None
+                _LLM_META.role_prompt_id = None
+                _LLM_META.role_prompt_version = None
 
         t = threading.Thread(target=target, daemon=True)
         t.start()
@@ -201,6 +207,8 @@ class BaseAgent:
             {
                 "prompt_id": meta.prompt_id if meta else None,
                 "prompt_version": meta.version if meta else None,
+                "role_prompt_id": ctx.extras.get("role_prompt_id"),
+                "role_prompt_version": ctx.extras.get("role_prompt_version"),
                 "llm_call_count": len(calls),
                 "llm_calls": calls,
             },
@@ -230,7 +238,9 @@ class BaseAgent:
                 f"检测到疑似提示注入指令（{','.join(hits)}），已阻断并转人工处理",
                 code="PROMPT_INJECTION_DETECTED",
             )
-        guarded_system = f"{system}\n\n{SECURITY_SYSTEM_PROMPT}" if system else SECURITY_SYSTEM_PROMPT
+        role_prompt = getattr(_LLM_META, "role_prompt", None)
+        system_parts = [part for part in (system, role_prompt, SECURITY_SYSTEM_PROMPT) if part]
+        guarded_system = "\n\n".join(system_parts)
         resp = get_model_router().complete(
             prompt,
             complexity=Complexity(self.complexity),
@@ -241,6 +251,8 @@ class BaseAgent:
         call_meta = {
             "prompt_id": prompt_meta.prompt_id if prompt_meta else None,
             "prompt_version": prompt_meta.version if prompt_meta else None,
+            "role_prompt_id": getattr(_LLM_META, "role_prompt_id", None) if role_prompt else None,
+            "role_prompt_version": getattr(_LLM_META, "role_prompt_version", None) if role_prompt else None,
             "model": resp_meta.get("model"),
             "tier": resp_meta.get("tier"),
             "latency_ms": resp_meta.get("latency_ms"),

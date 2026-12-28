@@ -69,6 +69,9 @@ class CaseCreateRequest(BaseModel):
     client_id: str
     description: str | None = None
     risk_level: str = Field("medium", description="low/medium/high/critical")
+    level: str = Field(
+        "secret", pattern="^(public|internal|secret)$", description="数据密级 public/internal/secret，默认涉密"
+    )
     force_manual: bool = Field(False, description="强制人工业务（刑事/重大并购/出庭等）")
 
 
@@ -87,6 +90,7 @@ class CaseView(BaseModel):
     status: str
     risk_level: str
     force_manual: bool
+    level: str = "secret"
     description: str | None = None
     created_at: datetime
 

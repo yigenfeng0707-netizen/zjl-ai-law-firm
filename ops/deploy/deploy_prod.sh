@@ -50,8 +50,10 @@ fi
 
 echo "[2/8] 快照当前生产版本（镜像 tag + 代码/静态产物，保留最近 3 个，用于回滚）"
 ssh_prod "set -euo pipefail; cd '$DIR'; mkdir -p releases; TS=\$(date +%Y%m%d_%H%M%S); mkdir -p releases/\$TS
+: > releases/\$TS/image_tag
 if docker image inspect zjl-api:latest >/dev/null 2>&1; then docker tag zjl-api:latest zjl-api:snap-\$TS; echo zjl-api:snap-\$TS > releases/\$TS/image_tag; fi
-tar -czf releases/\$TS/code.tar.gz --exclude='__pycache__' --exclude='*.pyc' backend orchestrator worker frontend/dist ops docker-compose.prod.yml 2>/dev/null || true
+tar -czf releases/\$TS/code.tar.gz --exclude='__pycache__' --exclude='*.pyc' backend orchestrator worker alembic frontend/dist ops docker-compose.prod.yml infra/docker/Dockerfile.api infra/postgres/init-multi-db.sh pyproject.toml alembic.ini
+tar -tzf releases/\$TS/code.tar.gz >/dev/null
 if [ -f releases/.current_sha ]; then cp releases/.current_sha releases/\$TS/previous_sha; fi
 echo \$TS > releases/.latest
 ls -1dt releases/2* 2>/dev/null | tail -n +4 | xargs -r rm -rf

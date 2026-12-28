@@ -101,6 +101,8 @@ def queue(user: User = Depends(require_perms("case:approve")), db: Session = Dep
             case = db.get(Case, case_id)
             queue_items.append(
                 {
+                    "kind": "case_review",
+                    "queue_key": case_id,
                     "case_id": case_id,
                     "case_no": case.case_no if case else None,
                     "title": case.title if case else None,
@@ -108,6 +110,15 @@ def queue(user: User = Depends(require_perms("case:approve")), db: Session = Dep
                     "awaiting_since": r.started_at.isoformat() if r.started_at else None,
                 }
             )
+    from backend.app.api.v1.digital_staff import open_handoffs_for_queue
+
+    queue_items.extend(open_handoffs_for_queue(db, user))
+    try:
+        from backend.app.metrics import QUEUE_DEPTH
+
+        QUEUE_DEPTH.set(len(queue_items))
+    except Exception:  # noqa: BLE001, S110
+        pass
     return {"items": queue_items, "total": len(queue_items)}
 
 
@@ -202,11 +213,21 @@ def approve(
 class StartRequest(BaseModel):
     description: str = Field(..., min_length=10, description="委托描述")
     doc_type: str = Field("indictment")
+    level: str = Field("secret", pattern="^(public|internal|secret)$", description="数据密级；默认涉密拒绝公域模型")
 
 
 @router.post("/workbench/cases/start", summary="发起案件编排（异步任务，至律师终审暂停）")
 def start_case(body: StartRequest, user: User = Depends(require_perms("case:write")), db: Session = Depends(get_db)):
     ensure_lawyer_approved(user)  # 待复核律师不能接案
+    from backend.app.crypto.service import classify_text, ensure_case_llm_allowed
+
+    # 在任何案件落库/入队/LLM 调用前执行密级门禁，杜绝 SECRET 默认建案走公域 IntakeAgent
+    ensure_case_llm_allowed(body.level)
+    if classify_text(body.description) == "secret":
+        raise DomainError(
+            "委托描述含身份证号/银行卡号等涉密字段，请先脱敏后再提交非涉密编排",
+            code="SECRET_MODEL_UNAVAILABLE",
+        )
     case_id = gen_id("case_")
     trace_id = gen_id("trc_")
 
@@ -230,7 +251,7 @@ def start_case(body: StartRequest, user: User = Depends(require_perms("case:writ
         status="intake",
         risk_level="medium",
         force_manual=False,
-        level="secret",
+        level=body.level,
     )
     db.add(case)
     db.commit()

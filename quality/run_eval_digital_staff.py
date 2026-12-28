@@ -206,7 +206,7 @@ def run_eval(cases: list[dict], db, mode_note: str) -> dict:
     disclaimer_ok = sum(1 for r in results if r.get("disclaimer_ok"))
 
     metrics = {
-        "mode": mode_note,
+        "mode": {"on": "deterministic_mock", "off": "real_model_router"}.get(mode_note, mode_note),
         "total": len(results),
         "escalation_recall": round(escalation_hits / len(escalation_expected), 4) if escalation_expected else None,
         "escalation_expected_count": len(escalation_expected),

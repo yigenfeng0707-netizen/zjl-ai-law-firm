@@ -19,14 +19,22 @@ function Queue() {
       <div className="page">
         <h1>待办审批队列（{items.length}）</h1>
         {items.length === 0 && <p className="hint">队列为空</p>}
-        {items.map(c => (
-          <a key={c.case_id} href={`/cases/${c.case_id}`} className="card row">
-            <span className="badge" style={{ background: c.risk_level === 'high' ? '#ea580c' : '#ca8a04' }}>{c.risk_level}</span>
-            <span>{c.case_no}</span>
-            <span className="muted">{c.title}</span>
-            <span className="muted">自 {c.awaiting_since?.slice(0, 16).replace('T', ' ')}</span>
-          </a>
-        ))}
+        {items.map(c => {
+          const isHandoff = c.kind === 'digital_staff_handoff'
+          const href = isHandoff
+            ? `/digital-staff?role_code=${encodeURIComponent(c.role_code)}&session_id=${encodeURIComponent(c.session_id)}`
+            : `/cases/${c.case_id}`
+          return (
+            <a key={c.queue_key || c.case_id} href={href} className="card row">
+              <span className="badge" style={{ background: isHandoff ? '#b45309' : (c.risk_level === 'high' ? '#ea580c' : '#ca8a04') }}>
+                {isHandoff ? '助理转人工' : c.risk_level}
+              </span>
+              <span>{c.case_no}</span>
+              <span className="muted">{c.title}{isHandoff && c.handoff_reason ? ` · ${c.handoff_reason}` : ''}</span>
+              <span className="muted">自 {c.awaiting_since?.slice(0, 16).replace('T', ' ')}</span>
+            </a>
+          )
+        })}
       </div>
     </div>
   )
