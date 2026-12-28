@@ -111,7 +111,7 @@ async def upload_evidence(
     safe_name, _suffix = validate_upload(file.filename or "unnamed", data)
 
     doc_id = gen_id("doc_")
-    object_key = f"cases/{case_id}/{doc_id}_{_SAFE_NAME.sub('_', safe_name)[:120]}"
+    object_key = minio_store.tenant_scoped_key(f"cases/{case_id}/{doc_id}_{_SAFE_NAME.sub('_', safe_name)[:120]}")
     content_type = file.content_type or "application/octet-stream"
     minio_store.put_encrypted(object_key, data, content_type)
 

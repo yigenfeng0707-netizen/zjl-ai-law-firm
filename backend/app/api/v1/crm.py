@@ -73,7 +73,7 @@ def upsert_profile(
     if not db.get(Client, body.client_id):
         from backend.app.core.utils import DomainError
 
-        raise DomainError("客户不存在")
+        raise DomainError("客户不存在", code="CLIENT_NOT_FOUND")
     profile = crm.upsert_profile(
         db,
         body.client_id,
@@ -87,7 +87,11 @@ def upsert_profile(
 
 @router.get("/crm/clients/{client_id}/timeline", summary="客户时间线（哈希链校验）")
 def client_timeline(client_id: str, user: User = Depends(require_perms("crm:read")), db: Session = Depends(get_db)):
+    from backend.app.core.utils import DomainError
     from backend.app.models import ClientTimeline
+
+    if not db.get(Client, client_id):
+        raise DomainError("客户不存在", code="CLIENT_NOT_FOUND")
 
     rows = (
         db.execute(
@@ -176,7 +180,7 @@ def ticket_detail(ticket_id: str, user: User = Depends(require_perms("crm:read")
     if not t:
         from backend.app.core.utils import DomainError
 
-        raise DomainError("工单不存在")
+        raise DomainError("工单不存在", code="TICKET_NOT_FOUND")
     return {
         "id": t.id,
         "ticket_no": t.ticket_no,

@@ -81,8 +81,10 @@ def write_audit(db: Session, **fields) -> AuditLog:
         "created_at": normalize_ts(fields.get("created_at") or utcnow()),
     }
 
-    # 获取链尾哈希（并发安全：取最大 id 的 record_hash）
-    last = db.execute(select(AuditLog.record_hash).order_by(AuditLog.id.desc()).limit(1)).first()
+    # 获取链尾哈希（并发安全：取最大 id 的 record_hash；全局单链跨租户连续，归属列仅作标记）
+    last = db.execute(
+        select(AuditLog.record_hash).order_by(AuditLog.id.desc()).limit(1).execution_options(skip_tenant_filter=True)
+    ).first()
     prev_hash = last[0] if last else GENESIS
 
     record_hash = compute_record_hash(prev_hash, payload)
@@ -110,7 +112,7 @@ def _stringify(value) -> str | None:
 
 def verify_chain(db: Session, limit: int | None = None) -> tuple[bool, int, list[int]]:
     """校验哈希链完整性（监管核查导出用）。返回 (是否完整, 校验条数, 断点id列表)"""
-    stmt = select(AuditLog).order_by(AuditLog.id.asc())
+    stmt = select(AuditLog).order_by(AuditLog.id.asc()).execution_options(skip_tenant_filter=True)
     if limit:
         stmt = stmt.limit(limit)
     rows = db.execute(stmt).scalars().all()

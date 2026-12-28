@@ -46,7 +46,10 @@ def create_anchor(db: Session, out_dir: str | Path | None = None, now: datetime 
     now = now or datetime.now(UTC)
     ok, verified, broken = verify_chain(db)
     last = db.execute(
-        select(AuditLog.id, AuditLog.record_hash, AuditLog.created_at).order_by(AuditLog.id.desc()).limit(1)
+        select(AuditLog.id, AuditLog.record_hash, AuditLog.created_at)
+        .order_by(AuditLog.id.desc())
+        .limit(1)
+        .execution_options(skip_tenant_filter=True)
     ).first()
 
     anchor: dict = {
@@ -92,9 +95,16 @@ def verify_anchor_data(anchor: dict, db: Session | None = None) -> dict:
     if db is not None:
         last_id = anchor.get("last_record_id")
         if last_id is None:
-            db_match = db.execute(select(AuditLog.id).order_by(AuditLog.id.desc()).limit(1)).first() is None
+            db_match = (
+                db.execute(
+                    select(AuditLog.id).order_by(AuditLog.id.desc()).limit(1).execution_options(skip_tenant_filter=True)
+                ).first()
+                is None
+            )
         else:
-            row = db.execute(select(AuditLog.record_hash).where(AuditLog.id == last_id)).first()
+            row = db.execute(
+                select(AuditLog.record_hash).where(AuditLog.id == last_id).execution_options(skip_tenant_filter=True)
+            ).first()
             db_match = bool(row) and hmac.compare_digest(str(row[0]), str(anchor.get("last_record_hash") or ""))
         chain_valid, _, _ = verify_chain(db)
 

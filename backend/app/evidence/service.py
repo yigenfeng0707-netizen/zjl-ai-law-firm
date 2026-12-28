@@ -27,6 +27,7 @@ from backend.app.db.session import get_session_sync
 from backend.app.models import CaseDocument, EvidenceItem
 from backend.app.ocr.engine import CONFIDENCE_THRESHOLD, recognize_image
 from backend.app.storage import minio_store
+from backend.app.tenant.context import tenant_context
 
 logger = structlog.get_logger()
 
@@ -225,6 +226,25 @@ def run_evidence_pipeline(evidence_id: str, trace_id: str = "") -> dict:
     """执行入卷流水线（Celery 任务或同步/降级内联调用）；失败落库 failed 供人工重试"""
     db = get_session_sync()
     tid = trace_id or gen_id("trc_")
+    ev_tid = "default"
+    try:
+        ev_probe = db.get(EvidenceItem, evidence_id, execution_options={"skip_tenant_filter": True})
+        if not ev_probe:
+            return {"evidence_id": evidence_id, "status": "not_found"}
+        ev_tid = ev_probe.tenant_id or "default"
+    except Exception:  # noqa: BLE001
+        db.rollback()
+    db.close()
+
+    db = get_session_sync()
+    try:
+        with tenant_context(ev_tid):
+            return _run_evidence_in_tenant(db, evidence_id, tid)
+    finally:
+        db.close()
+
+
+def _run_evidence_in_tenant(db, evidence_id: str, tid: str) -> dict:
     try:
         ev = db.get(EvidenceItem, evidence_id)
         if not ev:
@@ -243,6 +263,9 @@ def run_evidence_pipeline(evidence_id: str, trace_id: str = "") -> dict:
             ev.progress = max(ev.progress, min(pct, 99))
             db.commit()
 
+        from backend.app.storage.minio_store import assert_object_key_tenant
+
+        assert_object_key_tenant(doc.object_key, ev.tenant_id)
         data = minio_store.get_decrypted(doc.object_key)
         result = extract_pdf_or_image(data, doc.filename, on_progress=_on_progress)
 
@@ -302,8 +325,6 @@ def run_evidence_pipeline(evidence_id: str, trace_id: str = "") -> dict:
             db.rollback()
             logger.error("evidence_failure_record_failed", evidence_id=evidence_id)
         return {"evidence_id": evidence_id, "status": "failed"}
-    finally:
-        db.close()
 
 
 def _broker_reachable() -> bool:

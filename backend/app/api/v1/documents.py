@@ -78,7 +78,7 @@ async def upload_document(
         raise DomainError("文档内容为空")
     safe = _SAFE_NAME.sub("_", filename)[:120]
     doc_id = gen_id("doc_")
-    object_key = f"cases/{case_id}/{doc_id}_{safe}"
+    object_key = minio_store.tenant_scoped_key(f"cases/{case_id}/{doc_id}_{safe}")
     minio_store.put_encrypted(object_key, data, file.content_type or "application/octet-stream")
     doc = CaseDocument(
         id=doc_id,
@@ -133,6 +133,7 @@ def download_document(
     doc = db.get(CaseDocument, doc_id)
     if not doc or doc.case_id != case_id:
         raise DomainError("文档不存在", code="DOC_NOT_FOUND")
+    minio_store.assert_object_key_tenant(doc.object_key, doc.tenant_id)
     data = minio_store.get_decrypted(doc.object_key)
     write_audit(
         db,

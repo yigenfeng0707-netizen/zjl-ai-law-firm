@@ -83,6 +83,18 @@ def create_case(
     if not client:
         raise DomainError("客户不存在", code="CLIENT_NOT_FOUND")
 
+    from sqlalchemy import func
+
+    from backend.app.models import Tenant
+    from backend.app.tenant.context import get_current_tenant_id
+
+    cur_tid = get_current_tenant_id()
+    tenant = db.get(Tenant, cur_tid)
+    if tenant is not None and tenant.max_cases > 0:
+        n_cases = db.execute(select(func.count(Case.id))).scalar() or 0
+        if n_cases >= tenant.max_cases:
+            raise DomainError("租户案件数配额已满", code="TENANT_QUOTA_EXCEEDED")
+
     try:
         risk = CaseRiskLevel(body.risk_level)
     except ValueError:

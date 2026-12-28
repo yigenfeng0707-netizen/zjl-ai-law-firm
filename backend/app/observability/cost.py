@@ -66,12 +66,17 @@ def record_llm_usage(
     case_id: str | None = None,
     trace_id: str | None = None,
     agent_name: str | None = None,
-    tenant_id: str = "default",
+    tenant_id: str | None = None,
 ) -> LlmUsageRecord:
+    from backend.app.tenant.context import get_current_tenant_id
+
+    eff_tid = tenant_id or get_current_tenant_id()
+    from backend.app.tenant.context import tenant_context
+
     row = LlmUsageRecord(
         case_id=case_id if case_id is not None else (current_case_id.get() or None),
         trace_id=trace_id if trace_id is not None else (current_trace_id.get() or None),
-        tenant_id=tenant_id or "default",
+        tenant_id=eff_tid,
         agent_name=agent_name,
         model=(model or "unknown")[:64],
         tier=(tier or "mid")[:32],
@@ -83,8 +88,9 @@ def record_llm_usage(
         fallback=bool(fallback),
         mock=bool(mock),
     )
-    db.add(row)
-    db.commit()
+    with tenant_context(eff_tid):
+        db.add(row)
+        db.commit()
     last_usage_id.set(row.id)
     return row
 
@@ -112,7 +118,7 @@ def mark_last_usage_parse_error() -> None:
 
     db = get_session_sync()
     try:
-        row = db.get(LlmUsageRecord, uid)
+        row = db.get(LlmUsageRecord, uid, execution_options={"skip_tenant_filter": True})
         if row is not None:
             row.json_parse_error = True
             db.commit()
@@ -133,7 +139,11 @@ def sum_cost_between(db: Session, start: datetime, end: datetime | None = None, 
         conds.append(LlmUsageRecord.created_at < end)
     if case_id:
         conds.append(LlmUsageRecord.case_id == case_id)
-    val = db.execute(select(func.coalesce(func.sum(LlmUsageRecord.cost_cny), 0)).where(*conds)).scalar()
+    val = db.execute(
+        select(func.coalesce(func.sum(LlmUsageRecord.cost_cny), 0))
+        .where(*conds)
+        .execution_options(skip_tenant_filter=True)
+    ).scalar()
     return float(val or 0)
 
 
@@ -158,7 +168,9 @@ def get_cost_summary(db: Session, *, days: int = 30, group_by: str = "model") ->
             func.coalesce(func.sum(LlmUsageRecord.completion_tokens), 0),
             func.coalesce(func.sum(LlmUsageRecord.total_tokens), 0),
             func.coalesce(func.sum(LlmUsageRecord.cost_cny), 0),
-        ).where(LlmUsageRecord.created_at >= since)
+        )
+        .where(LlmUsageRecord.created_at >= since)
+        .execution_options(skip_tenant_filter=True)
     ).one()
 
     grouped = db.execute(
@@ -174,6 +186,7 @@ def get_cost_summary(db: Session, *, days: int = 30, group_by: str = "model") ->
         .group_by(col)
         .order_by(func.coalesce(func.sum(LlmUsageRecord.cost_cny), 0).desc())
         .limit(200)
+        .execution_options(skip_tenant_filter=True)
     ).all()
 
     items = [

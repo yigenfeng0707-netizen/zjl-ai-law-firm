@@ -21,9 +21,13 @@ def get_current_principal(request: Request) -> Principal:
 
 def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
     principal = get_current_principal(request)
-    user = db.get(User, principal.user_id)
+    # 超管跨租户 impersonate 时仍能加载本人账号；租户隔离由下方一致性断言与查询钩子保障
+    user = db.get(User, principal.user_id, execution_options={"skip_tenant_filter": True})
     if user is None or not user.is_active:
         raise AuthError("用户不存在或已停用")
+    acting_tid = getattr(request.state, "tenant_id", None) or user.tenant_id
+    if not getattr(request.state, "tenant_impersonated", False) and user.tenant_id != acting_tid:
+        raise AuthError("会话租户与账号归属不一致", code="TOKEN_INVALID")
     return user
 
 

@@ -59,6 +59,7 @@ def create_token_pair(user: User, role_codes: list[str], sid: str | None = None)
             "sub": user.id,
             "username": user.username,
             "roles": role_codes,
+            "tid": getattr(user, "tenant_id", None) or "default",
             "type": ACCESS_TYPE,
             "jti": access_jti,
             "sid": session_id,
@@ -141,6 +142,7 @@ def principal_from_payload(payload: dict[str, Any]) -> Principal:
         roles=payload.get("roles", []),
         token_id=payload.get("jti", ""),
         sid=payload.get("sid", ""),
+        tenant_id=payload.get("tid") or "default",
     )
 
 

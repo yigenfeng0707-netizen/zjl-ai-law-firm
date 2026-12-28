@@ -13,26 +13,28 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.app.api.v1.deps import require_perms
-from backend.app.core.config import get_settings
 from backend.app.core.utils import DomainError, gen_id
 from backend.app.db.session import get_db
-from backend.app.models import SealRecord, User
+from backend.app.models import SealRecord, Tenant, User
 from backend.app.ocr.seal import generate_seal, make_verification_record, stamp_seal
+from backend.app.tenant.context import get_current_tenant_id
+from backend.app.tenant.service import get_effective_config
 
 router = APIRouter(tags=["电子签章"])
 
 
 @router.post("/esign/seal/generate", summary="生成演示样章（PNG base64，非法律效力电子签章）")
 def generate(user: User = Depends(require_perms("esign:seal")), db: Session = Depends(get_db)):
-    s = get_settings()
-    png_path = generate_seal(s.seal_org_name, s.seal_no)
+    eff = get_effective_config(db.get(Tenant, get_current_tenant_id()))
+    org_name, seal_no = eff["seal_org_name"], eff["seal_no"]
+    png_path = generate_seal(org_name, seal_no)
     b64 = base64.b64encode(Path(png_path).read_bytes()).decode()
     from backend.app.ocr.seal import _seal_id
 
     return {
-        "seal_id": _seal_id(s.seal_org_name, s.seal_no),
-        "org_name": s.seal_org_name,
-        "seal_no": s.seal_no,
+        "seal_id": _seal_id(org_name, seal_no),
+        "org_name": org_name,
+        "seal_no": seal_no,
         "legal_effect": False,
         "seal_type": "demo_watermark",
         "note": "演示样章（PIL 本地生成），不具法律效力；正式签章须接入持牌电子签章服务商",
@@ -47,7 +49,8 @@ class SealRequest(BaseModel):
 
 @router.post("/esign/seal/stamp", summary="演示样章盖章并留痕（非法律效力，CA 接入后替换）")
 def stamp(body: SealRequest, user: User = Depends(require_perms("esign:seal")), db: Session = Depends(get_db)):
-    s = get_settings()
+    eff = get_effective_config(db.get(Tenant, get_current_tenant_id()))
+    org_name, seal_no = eff["seal_org_name"], eff["seal_no"]
     try:
         doc_bytes = base64.b64decode(body.document_b64, validate=True)
     except Exception:
@@ -57,10 +60,10 @@ def stamp(body: SealRequest, user: User = Depends(require_perms("esign:seal")), 
     tmp = Path(tempfile.gettempdir())
     doc_path = tmp / f"zjl_doc_{gen_id()}.png"
     doc_path.write_bytes(doc_bytes)
-    seal_path = generate_seal(s.seal_org_name, s.seal_no)
+    seal_path = generate_seal(org_name, seal_no)
     stamped_path = tmp / f"zjl_stamped_{gen_id()}.png"
     stamp_seal(str(doc_path), seal_path, str(stamped_path))
-    record = make_verification_record(str(stamped_path), s.seal_org_name, s.seal_no, user.username)
+    record = make_verification_record(str(stamped_path), org_name, seal_no, user.username)
     row = SealRecord(
         id=gen_id("seal_"),
         org_name=record["org_name"],

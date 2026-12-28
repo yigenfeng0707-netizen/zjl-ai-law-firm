@@ -67,6 +67,9 @@ def can_access_case(db: Session, user: User, case_id: str, *, write: bool = Fals
     """
     if user.is_active is False or user.is_locked:
         return False
+    # 租户级存在性校验（含 admin 快捷分支）：跨租户案件在本租户上下文查不到 → 拒绝
+    if not db.execute(select(exists().where(Case.id == case_id))).scalar():
+        return False
     role_codes = _user_role_codes(db, user)
     if RoleEnum.SUPER_ADMIN in role_codes or RoleEnum.ADMIN in role_codes:
         return True
@@ -80,6 +83,8 @@ def can_approve_case(db: Session, user: User, case_id: str) -> bool:
     """律师终审权：执业律师角色 + 案件 can_approve（SPEC 铁律⑤：禁止绕过律师终审交付）"""
     role_codes = _user_role_codes(db, user)
     if not (set(LAWYER_ROLES) & role_codes):
+        return False
+    if not db.execute(select(exists().where(Case.id == case_id))).scalar():
         return False
     return bool(
         db.execute(

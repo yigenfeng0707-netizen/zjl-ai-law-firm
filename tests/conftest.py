@@ -74,32 +74,38 @@ def _clean_users(db):
         Notification,
         NotificationEmailDelivery,
         OpsAlertEvent,
+        Tenant,
         User,
         UserRole,
     )
+    from backend.app.tenant.context import cross_tenant_scope
 
-    for model in (
-        DocumentAnnotation,
-        DocumentSuggestion,
-        DocumentVersion,
-        DocumentWorkspace,
-        NotificationEmailDelivery,
-        Notification,
-        LlmUsageRecord,
-        OpsAlertEvent,
-        AgentRun,
-        EvidenceItem,
-        ClientPortalAccount,
-        CaseDocument,
-        CaseMember,
-        Case,
-        Client,
-        UserRole,
-        User,
-    ):
-        db.query(model).delete()
-    # PG 审计表为只追加（数据库触发器禁删）、知识库为持久种子数据，均跳过清理；仅 SQLite 测试库可清
-    if db.get_bind().dialect.name != "postgresql":
-        db.query(AuditLog).delete()
-        db.query(KbChunk).delete()
+    with cross_tenant_scope():
+        for model in (
+            DocumentAnnotation,
+            DocumentSuggestion,
+            DocumentVersion,
+            DocumentWorkspace,
+            NotificationEmailDelivery,
+            Notification,
+            LlmUsageRecord,
+            OpsAlertEvent,
+            AgentRun,
+            EvidenceItem,
+            ClientPortalAccount,
+            CaseDocument,
+            CaseMember,
+            Case,
+            Client,
+            UserRole,
+            User,
+        ):
+            db.query(model).delete()
+        db.query(Tenant).filter(Tenant.id != "default").delete()
+        db.query(Tenant).filter(Tenant.id == "default").delete()
+        db.add(Tenant(id="default", name="默认律所", status="active", max_cases=0, max_users=0))
+        # PG 审计表为只追加（数据库触发器禁删）、知识库为持久种子数据，均跳过清理；仅 SQLite 测试库可清
+        if db.get_bind().dialect.name != "postgresql":
+            db.query(AuditLog).delete()
+            db.query(KbChunk).delete()
     db.commit()

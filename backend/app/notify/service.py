@@ -48,49 +48,58 @@ def notify_user(
     email: bool = False,
     commit: bool = True,
 ) -> Notification:
+    from backend.app.tenant.context import get_current_tenant_id, tenant_context
+
     settings = get_settings()
     safe_title = (desensitize(title) or "")[:255]
     safe_body = (desensitize(body) or "")[:1000] if body else None
+    user = db.get(User, recipient_id, execution_options={"skip_tenant_filter": True})
+    ntf_tid = (user.tenant_id if user else None) or get_current_tenant_id()
 
-    if dedup_key:
-        existing = db.execute(
-            select(Notification).where(
-                Notification.recipient_id == recipient_id,
-                Notification.dedup_key == dedup_key,
-            )
-        ).scalar_one_or_none()
-        if existing is not None:
-            return existing
-
-    ntf = Notification(
-        recipient_id=recipient_id,
-        type=type[:32],
-        title=safe_title,
-        body=safe_body,
-        link_url=link_url[:512] if link_url else None,
-        case_id=case_id,
-        dedup_key=dedup_key,
-    )
-    db.add(ntf)
-    try:
-        db.flush()
-    except IntegrityError:
-        db.rollback()
+    with tenant_context(ntf_tid):
         if dedup_key:
             existing = db.execute(
-                select(Notification).where(
+                select(Notification)
+                .where(
                     Notification.recipient_id == recipient_id,
                     Notification.dedup_key == dedup_key,
                 )
+                .execution_options(skip_tenant_filter=True)
             ).scalar_one_or_none()
             if existing is not None:
                 return existing
-        raise
 
-    if email and settings.notify_email_enabled:
-        user = db.get(User, recipient_id)
-        if user and user.email:
+        ntf = Notification(
+            tenant_id=ntf_tid,
+            recipient_id=recipient_id,
+            type=type[:32],
+            title=safe_title,
+            body=safe_body,
+            link_url=link_url[:512] if link_url else None,
+            case_id=case_id,
+            dedup_key=dedup_key,
+        )
+        db.add(ntf)
+        try:
+            db.flush()
+        except IntegrityError:
+            db.rollback()
+            if dedup_key:
+                existing = db.execute(
+                    select(Notification)
+                    .where(
+                        Notification.recipient_id == recipient_id,
+                        Notification.dedup_key == dedup_key,
+                    )
+                    .execution_options(skip_tenant_filter=True)
+                ).scalar_one_or_none()
+                if existing is not None:
+                    return existing
+            raise
+
+        if email and settings.notify_email_enabled and user and user.email:
             delivery = NotificationEmailDelivery(
+                tenant_id=ntf_tid,
                 notification_id=ntf.id,
                 to_email=user.email,
                 subject=f"【紫荆莲AI律所】{safe_title}"[:255],

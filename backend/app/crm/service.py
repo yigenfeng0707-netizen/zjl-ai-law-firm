@@ -13,6 +13,7 @@ from backend.app.core.utils import DomainError, gen_id, utcnow
 from backend.app.crypto.service import decrypt_field, encrypt_field
 from backend.app.models import (
     Case,
+    Client,
     ClientContact,
     ClientProfile,
     ClientTimeline,
@@ -99,6 +100,10 @@ def create_ticket(
         raise DomainError("工单类型必须是 consult/complaint/service")
     if priority not in ("low", "mid", "high"):
         raise DomainError("优先级必须是 low/mid/high")
+    if not db.get(Client, client_id):
+        raise DomainError("客户不存在", code="CLIENT_NOT_FOUND")
+    if case_id and not db.get(Case, case_id):
+        raise DomainError("案件不存在", code="CASE_NOT_FOUND")
     ticket = Ticket(
         id=gen_id("tkt_"),
         ticket_no=f"ZJL-TKT-{datetime.now().strftime('%Y%m%d')}-{uuid_hex()}",
@@ -136,7 +141,7 @@ def transition_ticket(db: Session, user: User, ticket_id: str, action: str, comm
     """action: accept / resolve / reject / close（自动记录事件+时间戳）"""
     ticket = db.get(Ticket, ticket_id)
     if not ticket:
-        raise DomainError("工单不存在")
+        raise DomainError("工单不存在", code="TICKET_NOT_FOUND")
     action_to_status = {"accept": "accepted", "resolve": "resolved", "reject": "rejected", "close": "closed"}
     if action not in action_to_status:
         raise DomainError(f"非法动作：{action}")
@@ -234,7 +239,7 @@ def create_followup_for_case(db: Session, case_id: str, assigned_to: str | None 
     """结案/交付后自动创建回访任务（3 日内跟进）——幂等：一案一任务"""
     case = db.get(Case, case_id)
     if not case:
-        raise DomainError("案件不存在")
+        raise DomainError("案件不存在", code="CASE_NOT_FOUND")
     existing = db.execute(select(Followup).where(Followup.case_id == case_id)).scalar_one_or_none()
     if existing:
         return existing
@@ -260,7 +265,7 @@ def record_followup(
         raise DomainError("满意度必须 1-5 分")
     fup = db.get(Followup, followup_id)
     if not fup:
-        raise DomainError("回访任务不存在")
+        raise DomainError("回访任务不存在", code="FOLLOWUP_NOT_FOUND")
     if fup.status == "done":
         raise DomainError("回访已完成，禁止重复提交")
     db.add(

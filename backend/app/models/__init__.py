@@ -37,6 +37,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.app.core.utils import gen_id, utcnow
 from backend.app.db.session import Base
+from backend.app.tenant.orm import TenantScoped
 
 
 def pg_enum(enum_cls) -> SAEnum:
@@ -134,10 +135,26 @@ class TimestampMixin:
     )
 
 
+# ================= 租户主表（R4-01 SCALE-01） =================
+
+
+class Tenant(TimestampMixin, Base):
+    """租户主表（平台共享主数据；config_json 存租户级配置覆盖 JSON）"""
+
+    __tablename__ = "tenants"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)  # slug，默认租户为 default
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="active", nullable=False, index=True)  # active/suspended
+    max_cases: Mapped[int] = mapped_column(Integer, default=0, nullable=False)  # 0 表示不限
+    max_users: Mapped[int] = mapped_column(Integer, default=0, nullable=False)  # 0 表示不限
+    config_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
 # ================= RBAC 体系 =================
 
 
-class User(TimestampMixin, Base):
+class User(TenantScoped, TimestampMixin, Base):
     __tablename__ = "users"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: gen_id("usr_"))
@@ -217,7 +234,7 @@ class RolePermission(Base):
 # ================= 业务实体 =================
 
 
-class Client(TimestampMixin, Base):
+class Client(TenantScoped, TimestampMixin, Base):
     """客户（SPEC 1.1：客户承担提交材料真实性责任）"""
 
     __tablename__ = "clients"
@@ -233,13 +250,13 @@ class Client(TimestampMixin, Base):
     cases: Mapped[list[Case]] = relationship("Case", back_populates="client")
 
 
-class Case(TimestampMixin, Base):
+class Case(TenantScoped, TimestampMixin, Base):
     """案件（核心实体，全状态机流转）"""
 
     __tablename__ = "cases"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: gen_id("case_"))
-    case_no: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)  # 案件编号
+    case_no: Mapped[str] = mapped_column(String(64), index=True, nullable=False)  # 案件编号（租户内唯一）
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     client_id: Mapped[str] = mapped_column(String(64), ForeignKey("clients.id", ondelete="RESTRICT"), nullable=False)
     status: Mapped[CaseStatus] = mapped_column(
@@ -260,10 +277,13 @@ class Case(TimestampMixin, Base):
         "CaseDocument", back_populates="case", cascade="all, delete-orphan"
     )
 
-    __table_args__ = (Index("ix_cases_status_risk", "status", "risk_level"),)
+    __table_args__ = (
+        Index("ix_cases_status_risk", "status", "risk_level"),
+        UniqueConstraint("tenant_id", "case_no", name="uq_cases_tenant_case_no"),
+    )
 
 
-class CaseMember(TimestampMixin, Base):
+class CaseMember(TenantScoped, TimestampMixin, Base):
     """案件成员 = 行级数据权限核心（SPEC 1.5：员工无法查看非授权客户涉密数据）"""
 
     __tablename__ = "case_members"
@@ -281,7 +301,7 @@ class CaseMember(TimestampMixin, Base):
     __table_args__ = (UniqueConstraint("case_id", "user_id", name="uq_case_member"),)
 
 
-class CaseDocument(TimestampMixin, Base):
+class CaseDocument(TenantScoped, TimestampMixin, Base):
     """案件文档（MinIO 对象引用 + 涉密元数据）"""
 
     __tablename__ = "case_documents"
@@ -506,7 +526,7 @@ class KbChunk(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
-class AgentRun(Base):
+class AgentRun(TenantScoped, Base):
     """Agent 运行记录（幂等键唯一；断点续跑与审计依据）"""
 
     __tablename__ = "agent_runs"
@@ -528,7 +548,7 @@ class AgentRun(Base):
 # ================= 审计层（SPEC 1.4.2 全链路审计，不可篡改） =================
 
 
-class AuditLog(Base):
+class AuditLog(TenantScoped, Base):
     """
     哈希链式审计日志：
     - prev_hash 指向上一条记录的 record_hash，形成链
@@ -568,7 +588,7 @@ class AuditLog(Base):
 # ================= 阶段四：电子签章验签留痕 =================
 
 
-class SealRecord(Base):
+class SealRecord(TenantScoped, Base):
     """签章验证记录（INSERT ONLY，验签留痕：谁/何时/哪个文件/哪枚章）"""
 
     __tablename__ = "seal_records"
@@ -586,7 +606,7 @@ class SealRecord(Base):
 # ================= 阶段四：Alipay 支付订单 =================
 
 
-class PaymentOrder(TimestampMixin, Base):
+class PaymentOrder(TenantScoped, TimestampMixin, Base):
     """支付宝订单（沙箱/模拟模式，正式上线需商户签约换钥）"""
 
     __tablename__ = "payment_orders"
@@ -614,7 +634,7 @@ class PaymentOrder(TimestampMixin, Base):
 # ================= 阶段四：CRM =================
 
 
-class ClientProfile(TimestampMixin, Base):
+class ClientProfile(TenantScoped, TimestampMixin, Base):
     """客户档案扩展（来源/关注领域/等级/负责人）"""
 
     __tablename__ = "client_profiles"
@@ -630,7 +650,7 @@ class ClientProfile(TimestampMixin, Base):
     __table_args__ = (Index("ix_crm_profile_owner", "owner_user_id", "tier"),)
 
 
-class ClientContact(Base):
+class ClientContact(TenantScoped, Base):
     """客户联系人（姓名/电话/邮箱涉密加密）"""
 
     __tablename__ = "client_contacts"
@@ -646,7 +666,7 @@ class ClientContact(Base):
     is_primary: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
 
-class ClientTimeline(Base):
+class ClientTimeline(TenantScoped, Base):
     """客户时间线（只追加 + 独立哈希链，PG 触发器禁 UPDATE/DELETE）"""
 
     __tablename__ = "client_timeline"
@@ -661,7 +681,7 @@ class ClientTimeline(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
-class Ticket(TimestampMixin, Base):
+class Ticket(TenantScoped, TimestampMixin, Base):
     """客服工单（状态机：open→accepted→resolved→closed / open→rejected）"""
 
     __tablename__ = "tickets"
@@ -683,7 +703,7 @@ class Ticket(TimestampMixin, Base):
     __table_args__ = (Index("ix_tickets_status_type", "status", "type"),)
 
 
-class TicketEvent(Base):
+class TicketEvent(TenantScoped, Base):
     """工单流转事件（审计用，谁在何时做了什么）"""
 
     __tablename__ = "ticket_events"
@@ -700,7 +720,7 @@ class TicketEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
-class Followup(TimestampMixin, Base):
+class Followup(TenantScoped, TimestampMixin, Base):
     """回访任务（结案自动创建，3 日内跟进）"""
 
     __tablename__ = "followups"
@@ -713,7 +733,7 @@ class Followup(TimestampMixin, Base):
     status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False, index=True)
 
 
-class FollowupRecord(Base):
+class FollowupRecord(TenantScoped, Base):
     """回访记录（满意度 1-5 分）"""
 
     __tablename__ = "followup_records"
@@ -732,7 +752,7 @@ class FollowupRecord(Base):
 # ================= V3.0 数字员工（AI 律师助理，内部受控） =================
 
 
-class DigitalStaffSession(TimestampMixin, Base):
+class DigitalStaffSession(TenantScoped, TimestampMixin, Base):
     """数字员工会话（绑定案件与创建人；仅内部受控辅助，不产生交付终态）"""
 
     __tablename__ = "digital_staff_sessions"
@@ -746,7 +766,7 @@ class DigitalStaffSession(TimestampMixin, Base):
     handoff_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
 
-class DigitalStaffMessage(Base):
+class DigitalStaffMessage(TenantScoped, Base):
     """数字员工消息（用户/助手；结果、引用、模型元数据分列留痕）"""
 
     __tablename__ = "digital_staff_messages"
@@ -765,7 +785,7 @@ class DigitalStaffMessage(Base):
     __table_args__ = (UniqueConstraint("session_id", "request_id", name="uq_dsm_session_request"),)
 
 
-class DigitalStaffHandoff(TimestampMixin, Base):
+class DigitalStaffHandoff(TenantScoped, TimestampMixin, Base):
     """数字员工转人工待办（独立于 LangGraph 终审 interrupt，不触发案件交付恢复）"""
 
     __tablename__ = "digital_staff_handoffs"
@@ -787,7 +807,7 @@ class DigitalStaffHandoff(TimestampMixin, Base):
 # ================= V3.0 R3-03 通知中心 =================
 
 
-class Notification(Base):
+class Notification(TenantScoped, Base):
     """站内通知（按收件人隔离；dedup_key 防同一事件重复轰炸；正文仅存脱敏摘要）"""
 
     __tablename__ = "notifications"
@@ -810,7 +830,7 @@ class Notification(Base):
     __table_args__ = (UniqueConstraint("recipient_id", "dedup_key", name="uq_notification_recipient_dedup"),)
 
 
-class NotificationEmailDelivery(TimestampMixin, Base):
+class NotificationEmailDelivery(TenantScoped, TimestampMixin, Base):
     """可选邮件投递队列（失败退避重试，支持人工重发）"""
 
     __tablename__ = "notification_email_deliveries"
@@ -834,7 +854,7 @@ class NotificationEmailDelivery(TimestampMixin, Base):
 # ================= V3.0 R3-07 LLM 用量与告警 =================
 
 
-class LlmUsageRecord(Base):
+class LlmUsageRecord(TenantScoped, Base):
     """LLM 单次调用用量明细（成本看板与解析失败/兜底漂移监测的数据源）"""
 
     __tablename__ = "llm_usage_records"
@@ -842,7 +862,6 @@ class LlmUsageRecord(Base):
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: gen_id("llu_"))
     case_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     trace_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
-    tenant_id: Mapped[str] = mapped_column(String(64), default="default", nullable=False, index=True)
     agent_name: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     model: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     tier: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
@@ -859,7 +878,7 @@ class LlmUsageRecord(Base):
     )
 
 
-class OpsAlertEvent(Base):
+class OpsAlertEvent(TenantScoped, Base):
     """成本/预算/漂移阈值告警事件（dedup_key 防止同一周期重复告警）"""
 
     __tablename__ = "ops_alert_events"
@@ -879,7 +898,7 @@ class OpsAlertEvent(Base):
 # ================= V3.0 R3-01 文书工作台 =================
 
 
-class DocumentWorkspace(TimestampMixin, Base):
+class DocumentWorkspace(TenantScoped, TimestampMixin, Base):
     """文书工作稿（version 乐观锁；终审绑定 final_content_sha256，内容再变更自动失效）"""
 
     __tablename__ = "document_workspaces"
@@ -901,7 +920,7 @@ class DocumentWorkspace(TimestampMixin, Base):
     created_by: Mapped[str] = mapped_column(String(64), nullable=False)
 
 
-class DocumentVersion(Base):
+class DocumentVersion(TenantScoped, Base):
     """文书历史版本快照（只追加，供回看与 diff）"""
 
     __tablename__ = "document_versions"
@@ -920,7 +939,7 @@ class DocumentVersion(Base):
     __table_args__ = (UniqueConstraint("workspace_id", "version", name="uq_doc_version_ws_ver"),)
 
 
-class DocumentAnnotation(Base):
+class DocumentAnnotation(TenantScoped, Base):
     """文书批注（锚定版本与原文片段，可标记已解决/重开）"""
 
     __tablename__ = "document_annotations"
@@ -942,7 +961,7 @@ class DocumentAnnotation(Base):
     )
 
 
-class DocumentSuggestion(Base):
+class DocumentSuggestion(TenantScoped, Base):
     """AI/规则修改建议（逐条采纳/拒绝；采纳应用乐观锁并写新版本快照）"""
 
     __tablename__ = "document_suggestions"
@@ -967,7 +986,7 @@ class DocumentSuggestion(Base):
 # ================= R3-02 上传入卷与证据清单 =================
 
 
-class EvidenceItem(TimestampMixin, Base):
+class EvidenceItem(TenantScoped, TimestampMixin, Base):
     """证据清单条目：关联案件与 CaseDocument，记录 OCR 进度/置信度/结构化结果与重试"""
 
     __tablename__ = "evidence_items"
@@ -997,7 +1016,7 @@ class EvidenceItem(TimestampMixin, Base):
 # ================= R3-04 客户门户绑定 =================
 
 
-class ClientPortalAccount(Base):
+class ClientPortalAccount(TenantScoped, Base):
     """客户门户账号绑定：独立 client 角色用户 ↔ 客户档案（不复用内部 case_members）"""
 
     __tablename__ = "client_portal_accounts"

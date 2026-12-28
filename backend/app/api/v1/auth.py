@@ -50,6 +50,7 @@ from backend.app.security.mfa_service import (
     verify_totp,
 )
 from backend.app.security.request_guard import issue_csrf_token
+from backend.app.tenant.context import get_current_tenant_id, tenant_context
 
 router = APIRouter(prefix="/auth", tags=["认证"])
 
@@ -107,10 +108,24 @@ def _clear_auth_cookies(response: Response) -> None:
 
 @router.post("/register", response_model=TokenResponse, summary="用户注册")
 def register(body: RegisterRequest, request: Request, response: Response, db: Session = Depends(get_db)):
+    from backend.app.tenant.service import get_tenant_cached
+
+    reg_tid = get_current_tenant_id()
+    tenant_snap = get_tenant_cached(db, reg_tid)
+    if tenant_snap is not None and tenant_snap.status != "active":
+        raise DomainError("租户已停用，禁止注册新用户", code="TENANT_SUSPENDED")
+    if tenant_snap is not None and tenant_snap.max_users > 0:
+        from sqlalchemy import func
+
+        n_users = db.execute(select(func.count(User.id)).where(User.tenant_id == reg_tid)).scalar() or 0
+        if n_users >= tenant_snap.max_users:
+            raise DomainError("租户用户数配额已满", code="TENANT_QUOTA_EXCEEDED")
+
     username = body.username or body.email  # 律师注册只填邮箱时，用户名默认取邮箱
-    if db.execute(select(User).where(User.username == username)).first():
+    # 用户名/邮箱全局唯一（跨租户查重）
+    if db.execute(select(User).where(User.username == username).execution_options(skip_tenant_filter=True)).first():
         raise DomainError("用户名已存在", code="USERNAME_TAKEN")
-    if db.execute(select(User).where(User.email == body.email)).first():
+    if db.execute(select(User).where(User.email == body.email).execution_options(skip_tenant_filter=True)).first():
         raise DomainError("邮箱已注册", code="EMAIL_TAKEN")
 
     codes = [c for c in body.role_codes if c in SELF_REGISTER_ROLES] or [RoleEnum.CLIENT.value]
@@ -130,6 +145,7 @@ def register(body: RegisterRequest, request: Request, response: Response, db: Se
         real_name_encrypted=encrypt_field(username),  # 实名信息由后台补录
         license_no_encrypted=encrypt_field(license_no) if license_no else None,
         review_status="pending" if want_lawyer else None,  # 律师自注册待主任复核
+        tenant_id=reg_tid,
     )
     db.add(user)
     db.flush()
@@ -163,7 +179,9 @@ def login(body: LoginRequest, request: Request, response: Response, db: Session 
     check_lock(body.username)  # 已锁定直接拒绝，且不泄露用户是否存在
     # 支持用户名或邮箱登录（律师注册默认用邮箱作为用户名）
     user = db.execute(
-        select(User).where(or_(User.username == body.username, User.email == body.username))
+        select(User)
+        .where(or_(User.username == body.username, User.email == body.username))
+        .execution_options(skip_tenant_filter=True)
     ).scalar_one_or_none()
 
     ok = False
@@ -227,27 +245,46 @@ def login(body: LoginRequest, request: Request, response: Response, db: Session 
             db.commit()
             raise AuthError("动态验证码错误或已失效", code="MFA_INVALID")
 
+    roles = load_user_roles(db, user.id)
+    from backend.app.tenant.service import get_tenant_cached
+
+    user_tid = user.tenant_id or "default"
+    tenant_snap = get_tenant_cached(db, user_tid)
+    if tenant_snap is not None and tenant_snap.status != "active" and "super_admin" not in roles:
+        write_audit(
+            db,
+            trace_id=request.state.trace_id,
+            actor_id=user.id,
+            action="LOGIN_TENANT_SUSPENDED",
+            resource_type="tenant",
+            resource_id=user_tid,
+            result="denied",
+        )
+        db.commit()
+        raise DomainError("租户已停用，请联系平台管理员", code="TENANT_SUSPENDED")
+
     record_login_success(body.username)
     user.last_login_at = None
     from backend.app.core.utils import utcnow
 
     user.last_login_at = utcnow()
-    db.commit()
-    roles = load_user_roles(db, user.id)
-    access, refresh = create_token_pair(user, roles)
-    csrf = issue_csrf_token(user.id)
-    _set_auth_cookies(response, access, refresh, csrf)
-    write_audit(
-        db,
-        trace_id=request.state.trace_id,
-        actor_id=user.id,
-        actor_role=roles[0] if roles else None,
-        action="LOGIN_SUCCESS",
-        resource_type="user",
-        resource_id=user.id,
-        ip=request.client.host if request.client else None,
-        detail={"mfa": bool(user.mfa_enabled), "recovery_code_used": used_recovery},
-    )
+    with tenant_context(user_tid):
+        db.commit()
+        access, refresh = create_token_pair(user, roles)
+        csrf = issue_csrf_token(user.id)
+        _set_auth_cookies(response, access, refresh, csrf)
+        write_audit(
+            db,
+            trace_id=request.state.trace_id,
+            actor_id=user.id,
+            actor_role=roles[0] if roles else None,
+            action="LOGIN_SUCCESS",
+            resource_type="user",
+            resource_id=user.id,
+            ip=request.client.host if request.client else None,
+            detail={"mfa": bool(user.mfa_enabled), "recovery_code_used": used_recovery, "tenant_id": user_tid},
+        )
+        db.commit()
     return TokenResponse(access_token=access, refresh_token=refresh, csrf_token=csrf)
 
 
@@ -390,11 +427,18 @@ def refresh(request: Request, response: Response, body: RefreshRequest | None = 
         raise AuthError("检测到令牌复用，会话已失效，请重新登录")
     if is_revoked(jti):
         raise DomainError("令牌已被吊销", code="TOKEN_REVOKED")
-    user = db.get(User, payload["sub"])
+    user = db.get(User, payload["sub"], execution_options={"skip_tenant_filter": True})
     if not user or not user.is_active:
         raise AuthError("用户不可用")
+    from backend.app.tenant.service import get_tenant_cached
+
+    user_tid = user.tenant_id or "default"
     roles = load_user_roles(db, user.id)
-    access, new_refresh = create_token_pair(user, roles, sid=sid)
+    tenant_snap = get_tenant_cached(db, user_tid)
+    if tenant_snap is not None and tenant_snap.status != "active" and "super_admin" not in roles:
+        raise DomainError("租户已停用，请联系平台管理员", code="TENANT_SUSPENDED")
+    with tenant_context(user_tid):
+        access, new_refresh = create_token_pair(user, roles, sid=sid)
     # 轮换：旧 refresh 立即吊销并标记已使用
     import time as _time
 

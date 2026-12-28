@@ -13,6 +13,7 @@ from io import BytesIO
 from backend.app.core.config import get_settings
 from backend.app.core.utils import DomainError
 from backend.app.crypto.service import decrypt_field, encrypt_field
+from backend.app.tenant.context import get_current_tenant_id, validate_tenant_id
 
 
 def _client():
@@ -42,6 +43,26 @@ def ensure_bucket() -> str:
     except Exception as e:  # noqa: BLE001
         raise DomainError(f"对象存储不可用: {str(e)[:120]}", code="STORAGE_UNAVAILABLE") from e
     return bucket
+
+
+def tenant_scoped_key(object_key: str, tenant_id: str | None = None) -> str:
+    """生成租户隔离对象键：tenants/{tenant_id}/...（SPEC SEC-05 对象存储按租户前缀）"""
+    tid = validate_tenant_id(tenant_id or get_current_tenant_id())
+    key = object_key.lstrip("/")
+    if key.startswith(f"tenants/{tid}/"):
+        return key
+    if key.startswith("tenants/"):
+        raise DomainError("对象键租户前缀与当前租户不匹配", code="OBJECT_TENANT_MISMATCH")
+    return f"tenants/{tid}/{key}"
+
+
+def assert_object_key_tenant(object_key: str, tenant_id: str) -> None:
+    """读取前校验对象键归属：tenants/ 前缀必须匹配所属租户；存量无前缀 key 兼容放行"""
+    key = object_key.lstrip("/")
+    if key.startswith("tenants/"):
+        parts = key.split("/", 2)
+        if len(parts) < 3 or parts[1] != tenant_id:
+            raise DomainError("对象不属于当前租户", code="OBJECT_TENANT_MISMATCH")
 
 
 def put_encrypted(object_key: str, data: bytes, content_type: str = "application/octet-stream") -> int:

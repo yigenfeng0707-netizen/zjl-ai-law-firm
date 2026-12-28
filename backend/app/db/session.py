@@ -50,3 +50,7 @@ def get_db() -> Generator[Session, None, None]:
 def get_session_sync() -> Session:
     """非请求上下文（Celery worker / 后台任务）使用的显式会话，调用方负责 close"""
     return SessionLocal()
+
+
+# 挂载多租户 do_orm_execute / before_flush 强制过滤监听器（SEC-05）
+from backend.app.tenant import orm as _tenant_orm  # noqa: E402,F401

@@ -56,7 +56,23 @@ def run_case_pipeline(
     current_case_id.set(case_id)
     logger.info("pipeline_start", case_id=case_id, trace_id=eff_trace, attempt=self.request.retries + 1)
 
-    # Worker 层密级兜底：覆盖历史已入队或被重复触发的 SECRET 案件，绝不重试进入公域主图
+    from backend.app.db.session import get_session_sync
+    from backend.app.models import Case
+
+    db = get_session_sync()
+    try:
+        case_row = db.get(Case, case_id, execution_options={"skip_tenant_filter": True})
+        case_tid = case_row.tenant_id if case_row else "default"
+    finally:
+        db.close()
+
+    from backend.app.tenant.context import tenant_context
+
+    with tenant_context(case_tid or "default"):
+        return _run_case_pipeline_in_tenant(self, case_id, trace_id, client_input, doc_type)
+
+
+def _run_case_pipeline_in_tenant(self, case_id: str, trace_id: str, client_input: dict | None, doc_type: str) -> dict:
     from backend.app.core.utils import DomainError
     from backend.app.crypto.service import ensure_case_llm_allowed
     from backend.app.db.session import get_session_sync
@@ -135,6 +151,22 @@ def run_case_pipeline(
 def resume_case_pipeline(self, case_id: str, decision: dict) -> dict:
     """律师终审后恢复编排（interrupt 恢复：注入审批决定）"""
     logger.info("pipeline_resume", case_id=case_id, action=decision.get("action"))
+    from backend.app.db.session import get_session_sync
+    from backend.app.models import Case
+    from backend.app.tenant.context import tenant_context
+
+    db = get_session_sync()
+    try:
+        case_row = db.get(Case, case_id, execution_options={"skip_tenant_filter": True})
+        case_tid = case_row.tenant_id if case_row else "default"
+    finally:
+        db.close()
+
+    with tenant_context(case_tid or "default"):
+        return _resume_case_pipeline_in_tenant(self, case_id, decision)
+
+
+def _resume_case_pipeline_in_tenant(self, case_id: str, decision: dict) -> dict:
     try:
         from langgraph.types import Command
 
@@ -235,10 +267,12 @@ def dispatch_notification_emails() -> dict:
     """定时重试待投递/失败邮件（Celery beat 每 60s 触发）"""
     from backend.app.db.session import get_session_sync
     from backend.app.notify.service import send_pending_emails
+    from backend.app.tenant.context import cross_tenant_scope
 
     db = get_session_sync()
     try:
-        return send_pending_emails(db)
+        with cross_tenant_scope():
+            return send_pending_emails(db)
     finally:
         db.close()
 
@@ -249,11 +283,13 @@ def periodic_ops_checks() -> dict:
     from backend.app.db.session import get_session_sync
     from backend.app.observability.cost import check_cost_budgets
     from backend.app.observability.drift import run_drift_check
+    from backend.app.tenant.context import cross_tenant_scope
 
     db = get_session_sync()
     try:
-        budget = check_cost_budgets(db)
-        drift = run_drift_check(db, days=1)
+        with cross_tenant_scope():
+            budget = check_cost_budgets(db)
+            drift = run_drift_check(db, days=1)
         return {"cost_breaches": len(budget["breaches"]), "drift_alerts": drift["alerts_created"]}
     finally:
         db.close()

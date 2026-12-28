@@ -32,6 +32,7 @@ from backend.app.api.v1 import (
     payment,
     portal,
     privacy,
+    tenants,
     workbench,
 )
 from backend.app.core.config import get_settings
@@ -56,6 +57,9 @@ async def lifespan(app: FastAPI):
         db = get_session_sync()
         try:
             seed_rbac(db)
+            from backend.app.tenant.service import ensure_default_tenant
+
+            ensure_default_tenant(db)
         finally:
             db.close()
         logger.info("rbac_seeded")
@@ -107,6 +111,7 @@ def create_app() -> FastAPI:
     app.include_router(observability.router, prefix=api_prefix)
     app.include_router(evidence.router, prefix=api_prefix)
     app.include_router(portal.router, prefix=api_prefix)
+    app.include_router(tenants.router, prefix=api_prefix)
 
     # OpenTelemetry（R3-06 OBS-01）
     setup_tracing(settings)
@@ -136,10 +141,17 @@ def create_app() -> FastAPI:
             status = 400
         elif exc.code in ("TOKEN_INVALID", "TOKEN_REVOKED", "TOKEN_TYPE_MISMATCH"):
             status = 401
-        elif exc.code in ("CASE_NOT_FOUND", "CLIENT_NOT_FOUND", "USER_UNAVAILABLE"):
+        elif exc.code in (
+            "CASE_NOT_FOUND",
+            "CLIENT_NOT_FOUND",
+            "USER_UNAVAILABLE",
+            "TICKET_NOT_FOUND",
+            "FOLLOWUP_NOT_FOUND",
+        ):
             status = 404
         elif exc.code in (
             "WORKSPACE_NOT_FOUND",
+            "TENANT_NOT_FOUND",
             "VERSION_NOT_FOUND",
             "NOTIFICATION_NOT_FOUND",
             "EMAIL_DELIVERY_NOT_FOUND",
@@ -156,8 +168,16 @@ def create_app() -> FastAPI:
             "ANCHOR_STALE",
             "SUGGESTION_ALREADY_DECIDED",
             "EVIDENCE_RETRY_STATE_INVALID",
+            "TENANT_EXISTS",
         ):
             status = 409
+        elif exc.code in (
+            "TENANT_SUSPENDED",
+            "TENANT_FORBIDDEN",
+            "TENANT_QUOTA_EXCEEDED",
+            "OBJECT_TENANT_MISMATCH",
+        ):
+            status = 403
         return _JSON(status_code=status, content={"code": exc.code, "message": exc.message})
 
     @app.exception_handler(HTTPException)
