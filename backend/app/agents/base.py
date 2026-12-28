@@ -28,6 +28,9 @@ from backend.app.security.circuit_breaker import CircuitBreaker, CircuitOpenErro
 
 logger = structlog.get_logger(__name__)
 
+# 单次 Agent 执行内的 LLM 调用元数据（线程局部，避免单例 Agent 并发串扰）
+_LLM_META = threading.local()
+
 
 class AgentTimeoutError(DomainError):
     def __init__(self, agent_name: str, timeout: float):
@@ -90,6 +93,7 @@ class BaseAgent:
 
         started = time.perf_counter()
         last_err: Exception | None = None
+        ctx.extras["_llm_calls"] = []
         for attempt in range(self.max_retries + 1):
             try:
                 updates = self._run_with_timeout(state, ctx)
@@ -103,6 +107,7 @@ class BaseAgent:
                 except Exception:  # noqa: BLE001, S110
                     pass
                 run.result_json = json.dumps(updates, ensure_ascii=False, default=str)
+                run.model_meta = self._model_meta_json(ctx)
                 run.duration_ms = duration
                 run.finished_at = utcnow()
                 ctx.db.commit()
@@ -136,6 +141,7 @@ class BaseAgent:
             CIRCUIT_OPEN.labels(self.name).set(1 if get_breaker(self.name).opened_at else 0)
         except Exception:  # noqa: BLE001, S110
             pass
+        run.model_meta = self._model_meta_json(ctx)
         run.duration_ms = duration
         run.finished_at = utcnow()
         ctx.db.commit()
@@ -152,12 +158,16 @@ class BaseAgent:
     def _run_with_timeout(self, state: dict, ctx: AgentContext) -> dict:
         result: dict = {}
         error: list[Exception] = []
+        ctx.extras.setdefault("_llm_calls", [])
 
         def target():
+            _LLM_META.calls = ctx.extras["_llm_calls"]
             try:
                 result.update(self.run(state, ctx) or {})
             except BaseException as e:  # noqa: BLE001 线程内捕获后转主线程
                 error.append(e)
+            finally:
+                _LLM_META.calls = None
 
         t = threading.Thread(target=target, daemon=True)
         t.start()
@@ -181,13 +191,38 @@ class BaseAgent:
 
     # ---- 模型调用便捷入口 ----
 
+    def _model_meta_json(self, ctx: AgentContext) -> str:
+        """序列化本次执行的提示词版本与 LLM 调用元数据，写入 agent_runs.model_meta。"""
+        from backend.app.agents.prompt_registry import get_prompt_meta
+
+        meta = get_prompt_meta(self.name)
+        calls = ctx.extras.get("_llm_calls") or []
+        return json.dumps(
+            {
+                "prompt_id": meta.prompt_id if meta else None,
+                "prompt_version": meta.version if meta else None,
+                "llm_call_count": len(calls),
+                "llm_calls": calls,
+            },
+            ensure_ascii=False,
+            default=str,
+        )
+
     def llm_complete(self, prompt: str, *, system: str | None = None) -> dict:
+        from backend.app.agents.prompt_registry import get_prompt_meta
+        from backend.app.core.config import get_settings
         from backend.app.security.prompt_guard import (
             SECURITY_SYSTEM_PROMPT,
             detect_prompt_injection,
         )
         from orchestrator.model_router import Complexity, Sensitivity, get_model_router
 
+        prompt_meta = get_prompt_meta(self.name)
+        if prompt_meta is None and get_settings().is_production:
+            raise DomainError(
+                f"Agent {self.name} 提示词未在 prompt_registry 登记，禁止在生产环境调用 LLM",
+                code="PROMPT_VERSION_MISSING",
+            )
         hits = detect_prompt_injection(prompt)
         if hits:
             logger.warning("prompt_injection_blocked", agent=self.name, patterns=hits)
@@ -196,12 +231,30 @@ class BaseAgent:
                 code="PROMPT_INJECTION_DETECTED",
             )
         guarded_system = f"{system}\n\n{SECURITY_SYSTEM_PROMPT}" if system else SECURITY_SYSTEM_PROMPT
-        return get_model_router().complete(
+        resp = get_model_router().complete(
             prompt,
             complexity=Complexity(self.complexity),
             sensitivity=Sensitivity(self.sensitivity),
             system=guarded_system,
         )
+        resp_meta = resp.get("meta") or {}
+        call_meta = {
+            "prompt_id": prompt_meta.prompt_id if prompt_meta else None,
+            "prompt_version": prompt_meta.version if prompt_meta else None,
+            "model": resp_meta.get("model"),
+            "tier": resp_meta.get("tier"),
+            "latency_ms": resp_meta.get("latency_ms"),
+            "fallback": bool(resp_meta.get("fallback")),
+            "mock": bool(resp_meta.get("mock")),
+            "prompt_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest()[:32],
+            "system_sha256": hashlib.sha256(guarded_system.encode("utf-8")).hexdigest()[:32],
+        }
+        calls = getattr(_LLM_META, "calls", None)
+        if calls is not None:
+            calls.append(call_meta)
+        # 直接调用（未经过 execute 包装）也把 meta 附在返回中，便于调用方留痕
+        resp["prompt_meta"] = call_meta
+        return resp
 
     def llm_json(self, prompt: str, *, schema_hint: dict | None = None) -> dict:
         """结构化 JSON 输出（含解析失败重试一次）"""
