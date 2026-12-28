@@ -58,7 +58,7 @@
 
 **R1 退出标准**：M1 达成——生产完成知识库/运营上线并可引用追溯；staging 可用；异地备份与恢复演练通过；CI 门禁不依赖单点；发布回滚演练通过。
 
-> **R1-08 CI 进展（2026-12-28）**：经所有者明确指令仓库已转公开（公开前密钥/`.env` 历史扫描干净），`GH_TOKEN` 用户级与插件连接器已更正为 `yigenfeng0707-netizen`；托管 GitHub Actions 已解除账号付款阻塞并真实执行 job。首轮 lint 与 unit-test 通过，`security-scan`（pip-audit 审本地包自身）与 `integration-test`（迁移步骤缺 `SECRET_KEY`）配置缺陷已修复；审计另查出 `python-jose`/`ecdsa` 无修复版 CVE 链，已替换为 `PyJWT`（HS 算法白名单）连根移除，Pillow 不可达 CVE 采用单一编号豁免 + AST 防引入守卫。最终 CI 全绿、master 分支保护与自托管 runner 备用通道落地前 R1-08 仍保持未完成。
+> **R1-08 CI 进展（2026-12-28）**：经所有者明确指令仓库已转公开（公开前密钥/`.env` 历史扫描干净），Windows 用户级 `GH_TOKEN` 与 gh 凭据已更正为 `yigenfeng0707-netizen`（Trae GitHub 插件云端 OAuth 连接器仍绑定 `fengyigen0707`，在会话工具进程中注入进程级 `GH_TOKEN`，彻底换绑需重新 OAuth 授权连接器并新开窗口）。托管 GitHub Actions 已真实执行；修复 pip-audit 误审本地包、迁移缺 `SECRET_KEY`、Runner 预装旧 `setuptools` 后，提交 `f7e00c7` 的 [Actions run 52277531607](https://github.com/yigenfeng0707-netizen/zjl-ai-law-firm/actions/runs/52277531607) **5 个 job 全绿**（lint / unit-test / security-scan / integration-test / build）。审计另查出 `python-jose`/`ecdsa` 无修复版 CVE 链，已替换为 `PyJWT`（HS 算法白名单）移除，Pillow 不可达 CVE 采用单一编号豁免 + AST 守卫。`master` 分支保护已开启（5 个必需检查、`allow_force_pushes=false`、`allow_deletions=false`，`enforce_admins=false` 保留所有者管理员紧急推送）。R1-08 在自托管 runner 备用通道与非管理员 PR 阻断实测完成前仍保持未完成。
 
 ---
 
