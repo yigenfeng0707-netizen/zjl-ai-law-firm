@@ -1,0 +1,11 @@
+{
+  "burst_requests": 250,
+  "configured_rate_limit_per_minute": 120,
+  "status_codes": {
+    "200": 120,
+    "429": 130
+  },
+  "observed_429": true,
+  "first_429_at_request": 119,
+  "has_5xx": false
+}

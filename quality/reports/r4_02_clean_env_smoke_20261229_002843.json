@@ -1,0 +1,41 @@
+{
+  "started_at": "2026-12-29T00:28:43.044386",
+  "hardware_note": "本机 Intel Core Ultra 5 125H / 16GB 内存 Windows + Docker Desktop（非陌生 Linux 云主机，镜像分层/系统包有本地缓存）",
+  "stages_s": {
+    "bundle_zip": 0.94,
+    "extract_and_sha256_verify": 0.64,
+    "init_prod_host_total": 46.47,
+    "provision_second_firm_and_idempotent_rerun": 3.08,
+    "compose_down_v": 5.89
+  },
+  "checks": {
+    "manifest_files_verified": 162,
+    "provision_idempotent": true,
+    "second_tenant_id": "firm2_5f1dd4",
+    "cross_tenant_404_or_403": [
+      200,
+      404
+    ],
+    "tenant_seal_override_ok": true,
+    "super_admin_impersonate_ok": true,
+    "audit_chain_intact": true,
+    "verified_audit_count": 31,
+    "teardown_exit": 0
+  },
+  "logs": {
+    "init_exit": 0,
+    "init_tail": ">>> 00:28:45 生成 .env（强随机 SECRET_KEY / POSTGRES_PASSWORD / REDIS_PASSWORD / FIELD_ENC_KEY）\n>>> 00:28:47 启动 postgres / redis / minio\n>>> 00:28:50 构建 zjl-api:latest 镜像\n#1 [internal] load local bake definitions\n#1 reading from stdin 720B 0.1s done\n#1 DONE 0.1s\n\n#2 [internal] load build definition from Dockerfile.api\n#2 transferring dockerfile: 1.24kB 0.0s done\n#2 DONE 0.1s\n\n#3 [internal] load metadata for docker.m.daocloud.io/library/python:3.11-slim\n#3 DONE 0.1s\n\n#4 [internal] load .dockerignore\n#4 transferring context:\n#4 transferring context: 2B done\n#4 DONE 0.1s\n\n#5 [internal] load build context\n#5 transferring context: 2.12MB 0.1s done\n#5 DONE 0.2s\n\n#6 [ 1/10] FROM docker.m.daocloud.io/library/python:3.11-slim@sha256:460ebf263e489b10d56154d7e3f4380623a3dbbb28c1c71d49a0a9766864801d\n#6 resolve docker.m.daocloud.io/library/python:3.11-slim@sha256:460ebf263e489b10d56154d7e3f4380623a3dbbb28c1c71d49a0a9766864801d 0.1s done\n#6 DONE 0.1s\n\n#7 [ 2/10] WORKDIR /app\n#7 CACHED\n\n#8 [ 4/10] COPY pyproject.toml README.md ./\n#8 CACHED\n\n#9 [ 5/10] RUN pip install --no-cache-dir -U pip -i https://pypi.tuna.tsinghua.edu.cn/simple     && pip install --no-cache-dir -e . -i https://pypi.tuna.tsinghua.edu.cn/simple\n#9 CACHED\n\n#10 [ 9/10] COPY alembic alembic\n#10 CACHED\n\n#11 [ 3/10] RUN sed -i 's|deb.debian.org|mirrors.aliyun.com|g' /etc/apt/sources.list.d/debian.sources     && apt-get update && apt-get install -y --no-install-recommends     build-essential libpq-dev curl     tesseract-ocr tesseract-ocr-chi-sim fonts-wqy-zenhei     && rm -rf /var/lib/apt/lists/*\n#11 CACHED\n\n#12 [ 6/10] COPY backend backend\n#12 CACHED\n\n#13 [ 7/10] COPY orchestrator orchestrator\n#13 CACHED\n\n#14 [ 8/10] COPY worker worker\n#14 CACHED\n\n#15 [10/10] COPY alembic.ini .\n#15 CACHED\n\n#16 exporting to image\n#16 exporting layers 0.0s done\n#16 exporting manifest sha256:e1f232bbfe1bc8c699691219d4f00644f9d145ae617d77fb1e44c1527fe4e805 done\n#16 exporting config sha256:7d5c69cfe9e0f1f5e044bd683eaca2e157f8bb563d10c48481807ff8d1719087 done\n#16 exporting attestation manifest sha256:62bb3f758c09e44c7dfd5e3c7243e8e1bf19218f3d3585e33b4411ef51e69770\n#16 exporting attestation manifest sha256:62bb3f758c09e44c7dfd5e3c7243e8e1bf19218f3d3585e33b4411ef51e69770 0.0s done\n#16 exporting manifest list sha256:e6e93891d4c983ea9e0fcdf6de6428065ae468cabfe84aafd56b4160a965bfe6 0.0s done\n#16 naming to docker.io/library/zjl-api:latest done\n#16 unpacking to docker.io/library/zjl-api:latest 0.0s done\n#16 DONE 0.2s\n\n#17 resolving provenance for metadata file\n#17 DONE 0.0s\n>>> 00:28:53 执行 alembic upgrade head\n>>> 00:29:05 初始化 RBAC / 默认租户 / 初始超管\n已创建初始超管: smoke_admin\n>>> 00:29:09 灌入法律知识底座种子\nseeded: {'laws': 1119, 'law_versions': 130, 'ontology': 43, 'relations': 22, 'precedents': 52, 'templates': 36, 'risk_rules': 63, 'updated': 0, 'chunks': 1234, 'skipped': 0, 'chunks_rebuilt': 1234}\n>>> 00:29:22 启动 api / worker / beat / web\n>>> 00:29:25 等待 API 健康检查通过\n>>> 00:29:29 执行租户级冒烟测试\n{\n  \"ok\": true,\n  \"steps\": {\n    \"health\": \"ok\",\n    \"login\": \"ok\",\n    \"tenant_context\": \"default\",\n    \"audit_chain_before\": 2,\n    \"created_case_id\": \"case_0b68bb9738b245f6abaef0811a057f6e\",\n    \"case_detail\": \"ok\",\n    \"audit_chain_after\": 8,\n    \"duration_ms\": 1320.0\n  }\n}\n>>> 00:29:31 初始化完成。Web 入口：http://<主机IP>:8300  API：http://<主机IP>:8799/api/v1/health\n"
+  },
+  "bundle": {
+    "name": "zjl_delivery_20261229_002843.zip",
+    "built_at_utc": "2026-12-28T16:28:43.736286+00:00",
+    "file_count": 162,
+    "include_frontend_dist": true,
+    "path": "C:\\Users\\52637\\AppData\\Local\\Temp\\zjl_delivery_20261229_002843.zip",
+    "size_bytes": 691841,
+    "sha256": "228aaf509ab6d0785a2127224117f564936d7d4f7038537b3e56746146e866a8"
+  },
+  "total_s": 53.2,
+  "success": true,
+  "finished_at": "2026-12-29T00:29:42.129049"
+}

@@ -23,6 +23,37 @@ class TestRateLimit:
             for _ in range(60):
                 check_rate_limit("rl_block", limit_per_minute=10)
 
+    def test_blocks_when_clock_frozen_same_timestamp(self, monkeypatch):
+        # 冻结时间戳（模拟同一计时器刻度突发）：ZSET 成员若不加唯一后缀会互相覆盖导致限流失效
+        import backend.app.security.request_guard as rg
+
+        monkeypatch.setattr(rg.time, "time", lambda: 1798000000.123456)
+        key = f"rl_frozen_{__import__('uuid').uuid4().hex[:8]}"
+        for _ in range(10):
+            rg.check_rate_limit(key, limit_per_minute=10)
+        with pytest.raises(DomainError):
+            for _ in range(5):
+                rg.check_rate_limit(key, limit_per_minute=10)
+
+
+class TestRedisClientBackend:
+    def test_defaults_to_real_redis_unless_explicit_fake(self, monkeypatch):
+        # 防回归：生产未设置 TEST_USE_FAKE_REDIS 时必须走真实 Redis 客户端而非进程内 FakeStrictRedis
+        import backend.app.security.redis_client as rc
+
+        sentinel = object()
+        monkeypatch.setattr(rc, "_client", None)
+        monkeypatch.delenv("TEST_USE_FAKE_REDIS", raising=False)
+        monkeypatch.delenv("REDIS_HOST_REAL", raising=False)
+        monkeypatch.setattr(rc, "_create_client", lambda: sentinel)
+        assert rc.get_redis() is sentinel
+
+        monkeypatch.setattr(rc, "_client", None)
+        monkeypatch.setenv("TEST_USE_FAKE_REDIS", "1")
+        fake = rc.get_redis()
+        assert type(fake).__name__ == "FakeStrictRedis"
+        monkeypatch.setattr(rc, "_client", None)
+
 
 class TestReplay:
     def test_missing_nonce_rejected(self):

@@ -46,7 +46,7 @@ celery_app.conf.update(
         "worker.tasks.*": {"queue": "default"},
     },
     deadletter_queue="zjl.dlq",
-    worker_prefetch_multiplier=1,
+    worker_prefetch_multiplier=settings.celery_prefetch_multiplier,
     worker_max_tasks_per_child=200,  # 内存泄漏保护
     beat_schedule={
         "r3-notification-email-retry": {

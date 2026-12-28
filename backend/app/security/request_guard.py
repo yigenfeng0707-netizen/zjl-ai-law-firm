@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import time
+import uuid
 from typing import Any
 
 from backend.app.core.config import get_settings
@@ -30,9 +31,11 @@ def check_rate_limit(key: str, limit_per_minute: int | None = None) -> None:
     r = get_redis()
     now = time.time()
     window_key = f"{_RATE_PREFIX}{key}"
+    # 成员加唯一后缀：防止同时间刻度（Windows 计时器粒度/高并发微秒碰撞）请求覆盖同一 ZSET member 导致计数丢失
+    member = f"{now:.6f}:{uuid.uuid4().hex[:12]}"
     pipe = r.pipeline()
     pipe.zremrangebyscore(window_key, 0, now - 60)
-    pipe.zadd(window_key, {str(now): now})
+    pipe.zadd(window_key, {member: now})
     pipe.zcard(window_key)
     pipe.expire(window_key, 90)
     _, _, count, _ = pipe.execute()

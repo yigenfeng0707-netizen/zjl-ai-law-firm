@@ -87,6 +87,8 @@ SKIP_TESTS=1 bash ops/deploy/deploy_prod.sh   # 跳过单测（紧急发布用�
 - 升级规格（会商纪要 + 路线 + 条款化验收 + 推广方案）：`docs/upgrade/SPEC_V3.0.md`
 - 可执行 TODO 清单：`docs/upgrade/TODO_V3.0.md`
 - R1 上线收官操作手册：`docs/upgrade/R1_RUNBOOK.md`
+- R4 标准交付包与租户开通 SOP（含九项开通检查单/升级回滚/报价测算）：`docs/ops/DELIVERY_SOP.md`
+- R4 运营与培训工具包：`docs/ops/OPERATIONS_TRAINING_KIT.md`；合规补充模板：`docs/compliance/AI_CONTENT_LABELING.md`、`docs/compliance/DATA_PROCESSING_RETENTION.md`
 - 主题：R1 上线收官 → R2 可信法律能力 → R3 体验与运营闭环 → R4 可复制推广（16 周，约 105 人日）
 - 核心决策：生产升 4C8G + 旧机做 staging；官方源预置基线 + 商业源双人复核；真实评测先 100 条试点再扩 300；私有模型/CA 设门禁；渐进式租户化（先 `tenant_id` 预留，后多租户）；CI 自托管 runner 备用通道
 - 可推广验收：第二家律所开通 ≤1 人日；租户隔离 0 越权；1 标杆 + 3 种子所试点；单案成本可计量

@@ -34,11 +34,11 @@ _client: sync_redis.Redis | None = None
 
 
 def get_redis() -> sync_redis.Redis:
-    """全局同步客户端；测试环境自动切换 fakeredis"""
+    """全局同步客户端；仅显式 TEST_USE_FAKE_REDIS=1（单测/E2E）使用 fakeredis，生产与集成默认真实 Redis"""
     global _client
     if _client is not None:
         return _client
-    if os.getenv("TEST_USE_FAKE_REDIS", "1") == "1" and not os.getenv("REDIS_HOST_REAL"):
+    if os.getenv("TEST_USE_FAKE_REDIS", "0") == "1" and not os.getenv("REDIS_HOST_REAL"):
         try:
             import fakeredis
 

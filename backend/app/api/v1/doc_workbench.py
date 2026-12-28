@@ -217,6 +217,7 @@ def list_workspaces(
     db: Session = Depends(get_db),
     user: User = Depends(require_perms("case:read")),
 ):
+    _get_case_or_404(db, case_id)
     _check_access(db, user, case_id)
     rows = (
         db.execute(

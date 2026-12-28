@@ -1,0 +1,19 @@
+{
+  "ok": true,
+  "tasks_enqueued": 24,
+  "tasks_completed": 24,
+  "worker_concurrency": 4,
+  "task_sleep_sec": 0.5,
+  "measured_elapsed_s": 3.244,
+  "ideal_elapsed_no_overlap_s": 3.0,
+  "observed_parallel_factor": 3.7,
+  "celery_config_facts": {
+    "worker_prefetch_multiplier": 8,
+    "task_acks_late": true,
+    "task_time_limit_default": 900,
+    "task_default_max_retries": 3,
+    "deadletter_queue": "zjl.dlq",
+    "llm_timeout_seconds": 60.0,
+    "llm_http_attempts_with_backoff": 3
+  }
+}

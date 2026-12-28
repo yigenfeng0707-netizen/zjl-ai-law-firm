@@ -56,6 +56,33 @@ class TestPostgresInfrastructure:
         ok, _, _ = verify_chain(db)
         assert ok
 
+    def test_hash_chain_pg_concurrent_append_no_fork(self, db):
+        """并发多会话写审计时哈希链不分叉、verify_chain 全链通过"""
+        from concurrent.futures import ThreadPoolExecutor
+
+        from sqlalchemy.orm import sessionmaker
+
+        from backend.app.audit.service import verify_chain, write_audit
+
+        bind = db.get_bind()
+        S = sessionmaker(bind=bind, autoflush=False, expire_on_commit=False)
+
+        def worker(n: int) -> None:
+            s = S()
+            try:
+                for j in range(4):
+                    write_audit(s, action=f"CONCURRENT_CHAIN_{n}_{j}", actor_id=f"usr_chain_{n}")
+                    s.commit()
+            finally:
+                s.close()
+
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            list(ex.map(worker, range(8)))
+        db.rollback()
+        ok, count, broken = verify_chain(db)
+        assert ok is True, f"链分叉或哈希不匹配：broken={broken[:10]}"
+        assert count > 32
+
 
 @pytestmark_integrated
 class TestRedisInfra:

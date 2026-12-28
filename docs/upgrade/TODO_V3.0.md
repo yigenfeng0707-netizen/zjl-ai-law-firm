@@ -127,12 +127,18 @@
 | ID | 任务 | SPEC | 优先级 | 估算 | 依赖 | 验收标准 |
 |---|---|---|---|---|---|---|
 | R4-01（代码完成，待生产验收） | 渐进式租户化：`tenant_id` 加表迁移 + 默认租户 + 查询层强制过滤 + 对象存储前缀 + 隔离测试 | SCALE-01 / SEC-05 | P0 | 8.0d | R3 完成、全量备份 | 旧单租户部署无感升级；跨租户 API 自动化测试 0 绕过；抽样表无缺 `tenant_id` |
-| R4-02 | 标准交付包与开通 SOP（模板化部署/配置清单/初始化/升级回滚/开通检查单） | SCALE-02 | P0 | 4.0d | R4-01 | 干净环境从零部署跑通冒烟；计时 ≤1 人日；文档版本化 |
-| R4-03 | 容量与性能压测（50 并发 / 100 案件/日基线；4C8G 报告与 8C16G 阈值） | SCALE-03 | P1 | 3.0d | R1-01、R4-01 | 压测报告归档；P50/P95、瓶颈、扩容阈值写入 SOP；队列/限流验证 |
-| R4-04 | 运营/培训/合规三件套：操作手册、培训课件+考核、合规文件包、月报模板、值班排班 | SCALE-04 | P1 | 4.0d | 法务/业务 | 完成 1 次培训与考核记录；首期运营月报产出；合规包评审通过 |
-| R4-05 | 种子所试点开通与首案陪跑（2–3 家）；问题清单与迭代闭环 | — | P1 | 4.0d | 试点名单、R4-02 | 试点 30 天记录；首案陪跑表；P0/P1 问题关闭或排期 |
-| R4-06 | 计费与单位经济模型（单案成本、套餐/报价口径、3 家试点成本复盘） | SCALE-05 | P1 | 2.0d | R3-07、R4-05 | 成本看板支撑报价表；试点成本与报价复盘报告 |
-| R4-07 | K8s 可行性验证（仅测试集群，不作为默认形态）；压测/探针/PDB 清单校验 | P2-7 | P2 | 2.0d（条件） | 有测试集群 | 测试集群 apply 通过；输出是否采用的评审结论 |
+| R4-02（代码与文档完成，待生产验收） | 标准交付包与开通 SOP（模板化部署/配置清单/初始化/升级回滚/开通检查单） | SCALE-02 | P0 | 4.0d | R4-01 | 干净环境从零部署跑通冒烟；计时 ≤1 人日；文档版本化 |
+| R4-03（本机基线与扩容阈值完成，待4C8G实测校准） | 容量与性能压测（50 并发 / 100 案件/日基线；4C8G 报告与 8C16G 阈值） | SCALE-03 | P1 | 3.0d | R1-01、R4-01 | 压测报告归档；P50/P95、瓶颈、扩容阈值写入 SOP；队列/限流验证 |
+| R4-04（模板完成，培训实操与法务评审待外部） | 运营/培训/合规三件套：操作手册、培训课件+考核、合规文件包、月报模板、值班排班 | SCALE-04 | P1 | 4.0d | 法务/业务 | 完成 1 次培训与考核记录；首期运营月报产出；合规包评审通过 |
+| R4-05（外部依赖：试点律所名单与试点运行，不假完成） | 种子所试点开通与首案陪跑（2–3 家）；问题清单与迭代闭环 | — | P1 | 4.0d | 试点名单、R4-02 | 试点 30 天记录；首案陪跑表；P0/P1 问题关闭或排期 |
+| R4-06（报价模型与测算脚本完成，试点成本复盘待外部） | 计费与单位经济模型（单案成本、套餐/报价口径、3 家试点成本复盘） | SCALE-05 | P1 | 2.0d | R3-07、R4-05 | 成本看板支撑报价表；试点成本与报价复盘报告 |
+| R4-07（外部依赖：需测试集群；推广评审待试点后，不假完成） | K8s 可行性验证（仅测试集群，不作为默认形态）；压测/探针/PDB 清单校验 | P2-7 | P2 | 2.0d（条件） | 有测试集群 | 测试集群 apply 通过；输出是否采用的评审结论 |
+
+> **R4-02 标准交付包与开通 SOP 说明（2026-12-29）**：交付打包器 `scripts/build_delivery_bundle.py`（生成 `MANIFEST.sha256`、`BUNDLE_INFO.json`，排除 `.env*`、`.sh` 统一 LF）、实例叠加模板 `ops/deploy/docker-compose.tenant.yml`、环境模板 `ops/deploy/env.tenant.example`、一键初始化 `ops/deploy/init_prod_host.sh`（`alembic upgrade head` 在前 → RBAC/默认租户/超管 → 知识种子 → 全栈启动 → 自动冒烟，支持 `--pull missing` 与 `PYTHON_BASE_IMAGE`/`NGINX_IMAGE`/`PREBUILT_IMAGE` 受限网络适配）、冒烟脚本 `ops/deploy/tenant_smoke.py`、幂等开通 CLI `scripts/provision_tenant.py`（带 `X-Request-Nonce`，返回 `created` 标记），以及 `docs/ops/DELIVERY_SOP.md`（九项检查单、升级回滚含 `0012` 回滚预检 SQL、计时模板）。干净环境实测（全新临时解压目录、全新 Compose 项目与全新数据卷、全新租户 `firm2_5f1dd4`）：162 文件 sha256 全对且无 `.env`，`init_prod_host.sh` **46.47s**（热缓存镜像层；全量 0001→0012 迁移约 12s、知识种子 1119 法条/1234 分块约 13s；首轮 pip 冷构建阶段记录 269.5s），第二租户幂等开通+重跑 **3.08s**，端到端含销毁 **53.2s**（验收红线 ≤1 人日），跨租户双向 403/404、非超管 `X-Tenant-Id` 403、超管 impersonate、签章覆盖、审计链 31 条完整全部通过，`down -v` 无残留。证据：`quality/reports/r4_02_delivery_acceptance_20261228.md` 与 `r4_02_clean_env_smoke_20261229_002843.json`（`success=true`）。诚实边界：演练在本机 Windows Docker Desktop（有镜像层缓存、非陌生 Linux 云主机）执行，陌生 Linux 云主机复核与生产窗口发版验收列为待办。
+
+> **R4-03 容量与压测基线说明（2026-12-29）**：压测脚本 `scripts/load_test_r4.py`（`mixed` 隔离租户自造自清理/编号重复校验/MinIO 对象清理、`rate-limit`、`celery-queue` 独立 DB15 探针，输出 P50/P95/P99 与各状态码及错误样本）。本机（Core Ultra 5 125H / 15.7GB / Windows Docker，非 4C8G 云主机，LLM Mock）在 PG `max_connections=300`、池 `20+10`/进程下：**50 并发 60s** 2690 请求全部 200（0 5xx/0 429），P50 **1056.52ms**、P95 **2316.50ms**、新建案件 400 零重号；**100 并发 30s** 1560 请求全部 200（0 5xx），P50 **2030.59ms**、P95 **3669.87ms**；限流突发 250 请求精确 **120 放行 / 130 429**；Celery 并发=4 探针 24/24 完成、耗时 **3.244s**、并行因子 **3.70**（修复 `worker_prefetch_multiplier=1` 原默认导致的 1.19 串行退化后默认 `CELERY_PREFETCH_MULTIPLIER=8`）。压测发现并修复 6 项真实隐患：① 生产默认 `get_redis()` 落入进程内 `FakeStrictRedis`（多 worker 限流分桶、nonce 不共享）与 ZSET `str(now)` 成员覆盖丢计数（改默认真实 Redis + UUID 成员后缀 + 冻结时钟单测）；② `audit_logs.action` 超 `varchar(64)` 长路径审计静默丢失（列宽裁剪 + 保留完整 `request_path` + 日志记录 error）；③ `summary_embedding` ORM `Text` 与 PG `vector(1024)` 不符导致上传 500（改 `VectorOrText`）；④ 文书工作稿列表跨租户返回 200 空集（补 `_get_case_or_404`，隔离探针扩至 21 个 0 绕过）；⑤ 中间件同步 DB/Redis 阻塞事件循环（改 `run_in_threadpool`）；⑥ 连接池双向挤压（`pool_size`/`max_overflow`/`pool_timeout` 环境化并写入公式）；⑦ 并发写审计哈希链分叉（压测库 44,657 条审计有 11,859 个重复 `prev_hash` 致 `verify_chain` 失败，已在 `write_audit` 加 PG 事务级 advisory 锁串行化追加，新增 32 并发会话写链集成测试在干净 PG16+真实 Redis 下 10/10 通过）。阈值已写入 `ops/SOP.md` 第五章（4C8G/8C16G 标为工程推导阈值待目标 Linux 实测校准）。报告：`quality/reports/load_test_baseline_20261228.md`。
+
+> **R4-04 / R4-06 非外部依赖部分与外部边界（2026-12-29）**：已产出 `docs/ops/OPERATIONS_TRAINING_KIT.md`（律师/律所管理员/平台运营三角色手册，`kb_operator`/`kb_reviewer` 职能诚实映射现有 RBAC 角色，20 题培训考核与答案、考核表、首案陪跑 9 步清单、月报模板、回访表、运营排班模板）、合规补充模板 `docs/compliance/AI_CONTENT_LABELING.md` 与 `DATA_PROCESSING_RETENTION.md`（均带“模板待法务审核/占位符待填”声明），并按月报模板基于本期真实试运行/压测数据产出首期报告样例 `quality/reports/ops_report_2026_12_baseline.md`（明确非生产客户数据、不虚构）。R4-06 报价测算脚本 `scripts/unit_economics_r4.py` 与 SOP §8 已落地，默认占位参数测算揭示 `basic` 3.6 万档在月 60 案下单价成本占比 **46.67%** 超 40% 红线（pro 17.5%、group 7.0% 达标），给模型预警与调整路径。外部待办不假完成：培训实操与考核签字、合规包法务评审、R4-05 种子所名单与 30 天试点陪跑、3 家试点成本复盘、R4-07 测试集群 apply 与 Go/No-Go 推广评审。
 
 > **R4-01 代码就绪说明（2026-12-28）**：新增迁移 `0012_r4_multi_tenant`（`tenants` 主表 + 29 张业务表 `tenant_id` 非空列 + `cases` 改为 `(tenant_id, case_no)` 复合唯一 `uq_cases_tenant_case_no`，原 `llm_usage_records.tenant_id` 幂等复用并在 downgrade 保留）。所有存量业务表通过 `server_default='default'` 元数据级回填完成旧单租户无感升级，不触发 `audit_logs` / `client_timeline` 禁 UPDATE 触发器；已在临时 `pgvector/pgvector:pg16` 容器实测 `0011` 插存量用户/客户/案件/审计/时间线行 → 升级 `0012`（回填 `default`、29 表全 NOT NULL、禁改触发器仍拒绝 UPDATE、跨租户允许同 `case_no` 且同租户拒绝重号）→ 回退 `0011` → 再升级 `0012` 全通过。隔离机制：`TenantScoped` mixin + Session `do_orm_execute` 强制追加当前租户条件（覆盖 `db.get`/`select`/`update`/`delete`/聚合）与 `before_flush` 写入归属防伪造，`cross_tenant_scope()` 白名单作用域仅限全局审计哈希链/锚定/跨租户邮件队列；JWT 增加 `tid`（旧无 `tid` 令牌自动回查账号归属租户无感升级），中间件绑定请求级 `tenant_context` 并处理 `X-Tenant-Id`（非超管切换 403 `TENANT_FORBIDDEN`，超管目标不存在 404 / 停用 403）。MinIO 新上传统一 `tenants/{tid}/` 前缀，下载校验前缀归属且兼容存量无前缀对象。SCALE-01 租户管理后台 `/api/v1/tenants`（创建含初始 admin、列表、详情、用量统计、配额、停用/恢复、配置覆盖：品牌/签章 `seal_org_name`+`seal_no`/知识模块开关/模型端点与非密钥模型名/支付开关/角色中文名，禁止覆盖 `api_key` 等敏感键）；签章生成与盖章已读取租户级签章覆盖，案件创建与注册接入 `max_cases`/`max_users` 配额（403 `TENANT_QUOTA_EXCEEDED`），停用租户拒绝登录与请求（403 `TENANT_SUSPENDED`）。顺带修复 CRM 客户时间线/工单/回访对跨租户 `client_id`/`ticket_id` 返回 200 空集或 400 的问题，统一 404 且创建工单校验客户/案件本租户归属。验证：新增 `tests/unit/test_r4_tenant_isolation.py` **7 passed**（覆盖模型 29 表断言、双向跨租户案件/成员/文档/CRM 0 绕过、复合唯一、钩子直连过滤、租户头越权与超管 impersonate、停用恢复、配额、配置覆盖与签章生效、对象前缀与伪造拦截），全量单测 **257 passed（覆盖率 82.56%）**、PG16 集成测试 **9 passed**、Playwright E2E **6 passed**、`ruff check/format` 通过。仍待生产窗口备份与发布验收后改标 `[x]`。
 
@@ -169,10 +175,10 @@
 | T-36 | 知识/模板管理界面 | 已完成（T-16） | 生产待部署（R1-05） |
 | T-37（代码完成） | 多租户与组织架构 | R4-01 | `tenant_id` 强制过滤/对象前缀/租户后台与配额覆盖已就绪，待生产窗口升级 |
 | T-38 | 客户门户 | R3-04 | MVP |
-| T-39 | K8s 清单验证 | R4-07 | 条件项 |
-| T-40 | 容量与性能压测 | R4-03 | — |
-| T-41 | 本地/生产配置一致性 | R1-11 | — |
-| T-42 | 律师使用手册与培训 | R4-04 | — |
+| T-39 | K8s 清单验证 | R4-07 | 外部依赖：需可用测试集群，未开展不假完成 |
+| T-40 | 容量与性能压测 | R4-03 | 本机基线报告、限流/队列验证与 4C8G/8C16G 阈值（SOP §五）已归档，待目标机实测校准 |
+| T-41 | 本地/生产配置一致性 | R1-11 | R4 增补连接池/Celery 预取/真实 Redis（`TEST_USE_FAKE_REDIS=0`）参数模板化 |
+| T-42 | 律师使用手册与培训 | R4-04 | 三角色手册/考核题/陪跑与运营模板完成；培训实操与考核签字待外部 |
 | T-43 | 事故复盘与演练机制 | R1-09 | 模板+季度计划 |
 
 ---

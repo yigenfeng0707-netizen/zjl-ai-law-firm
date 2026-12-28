@@ -320,7 +320,7 @@ class CaseDocument(TenantScoped, TimestampMixin, Base):
     # OCR 文本（脱敏后，供 RAG；SPEC 阶段四 私有化 OCR）
     ocr_text_sanitized: Mapped[str | None] = mapped_column(Text, nullable=True)
     # 向量列（pgvector；document_chunks 表做细粒度分片，此处留文档级摘要向量）
-    summary_embedding = mapped_column(Text, nullable=True)  # pgvector.Vector(1024) 由迁移建真实类型
+    summary_embedding: Mapped[list | None] = mapped_column(VectorOrText(), nullable=True)
 
     case: Mapped[Case] = relationship("Case", back_populates="documents")
 

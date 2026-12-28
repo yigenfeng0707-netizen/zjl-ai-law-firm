@@ -17,6 +17,7 @@ import uuid
 import structlog
 from fastapi import Request, Response
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from backend.app.audit.service import write_audit
@@ -93,7 +94,7 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
                     if "super_admin" not in principal.roles:
                         _audit(request, principal, "TENANT_FORBIDDEN", result="denied", detail={"target": req_tid})
                         return _error(403, DomainError("非平台超管禁止切换租户", code="TENANT_FORBIDDEN"))
-                    target = _safe_tenant_snapshot(req_tid)
+                    target = await run_in_threadpool(_safe_tenant_snapshot, req_tid)
                     if target is None:
                         return _error(404, DomainError("目标租户不存在", code="TENANT_NOT_FOUND"))
                     if target.status != "active":
@@ -102,7 +103,7 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
                     impersonated = True
                     principal.tenant_id = req_tid
                 else:
-                    snap = _safe_tenant_snapshot(acting_tid)
+                    snap = await run_in_threadpool(_safe_tenant_snapshot, acting_tid)
                     if snap is not None and snap.status != "active" and "super_admin" not in principal.roles:
                         _audit(
                             request, principal, "TENANT_SUSPENDED", result="denied", detail={"tenant_id": acting_tid}
@@ -122,25 +123,29 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
         # ---- 安全前置：限流（未登录按 IP 计）----
         rl_key = f"{principal.user_id}" if principal else f"ip:{client_ip}"
         try:
-            check_rate_limit(rl_key)
+            await run_in_threadpool(check_rate_limit, rl_key)
         except Exception as e:
-            _audit(request, None, "RATE_LIMITED", result="denied", detail={"key": rl_key})
+            await run_in_threadpool(_audit, request, None, "RATE_LIMITED", result="denied", detail={"key": rl_key})
             return _error(429, e)
 
         # ---- 防重放：非公开写请求必须带 nonce----
         if not is_public and method in ("POST", "PUT", "PATCH", "DELETE"):
             try:
-                check_replay(request.headers.get("X-Request-Nonce"))
+                await run_in_threadpool(check_replay, request.headers.get("X-Request-Nonce"))
             except Exception as e:
-                _audit(request, principal, "REPLAY_BLOCKED", result="denied", detail={"path": path})
+                await run_in_threadpool(
+                    _audit, request, principal, "REPLAY_BLOCKED", result="denied", detail={"path": path}
+                )
                 return _error(400, e)
 
         # ---- CSRF：Cookie 会话下的非公开写请求必须回传同源 CSRF token ----
         if principal and auth_from_cookie and not is_public and method in ("POST", "PUT", "PATCH", "DELETE"):
             try:
-                verify_csrf_token(principal.user_id, request.headers.get("X-CSRF-Token"))
+                await run_in_threadpool(verify_csrf_token, principal.user_id, request.headers.get("X-CSRF-Token"))
             except Exception as e:
-                _audit(request, principal, "CSRF_BLOCKED", result="denied", detail={"path": path})
+                await run_in_threadpool(
+                    _audit, request, principal, "CSRF_BLOCKED", result="denied", detail={"path": path}
+                )
                 return _error(400, e)
 
         # ---- 执行（全程绑定当前租户 ContextVar，响应尾部审计同样归属该租户）----
@@ -150,7 +155,8 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
             except Exception as exc:
                 duration_ms = (time.perf_counter() - start) * 1000
                 logger.exception("request_error", trace_id=trace_id, path=path, duration_ms=duration_ms)
-                _audit(
+                await run_in_threadpool(
+                    _audit,
                     request,
                     principal,
                     "REQUEST_ERROR",
@@ -180,7 +186,8 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
 
             # 普通成功请求的审计（避免噪声：仅非公开路径）
             if not is_public:
-                _audit(
+                await run_in_threadpool(
+                    _audit,
                     request,
                     principal,
                     f"{method} {path}",
@@ -225,8 +232,13 @@ def _audit(request: Request, principal: Principal | None, action: str, *, result
             db.commit()
         finally:
             db.close()
-    except Exception:
-        logger.warning("audit_write_failed", action=action, detail=desensitize(str(detail)))
+    except Exception as exc:
+        logger.warning(
+            "audit_write_failed",
+            action=action,
+            error=f"{type(exc).__name__}: {str(exc)[:200]}",
+            detail=desensitize(str(detail)),
+        )
 
 
 def _lookup_user_tenant(user_id: str) -> str | None:

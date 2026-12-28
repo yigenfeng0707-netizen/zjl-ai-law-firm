@@ -64,24 +64,39 @@ def write_audit(db: Session, **fields) -> AuditLog:
     if not action:
         raise ValueError("audit action 必填")
 
+    def _clip(v, n: int) -> str | None:
+        if v is None:
+            return None
+        s = str(v)
+        return s if len(s) <= n else s[:n]
+
     payload = {
-        "trace_id": fields.get("trace_id") or gen_id("trc_"),
-        "actor_id": fields.get("actor_id"),
-        "actor_role": fields.get("actor_role"),
-        "action": action,
-        "resource_type": fields.get("resource_type"),
-        "resource_id": fields.get("resource_id"),
-        "ip": fields.get("ip"),
-        "user_agent": fields.get("user_agent"),
-        "request_path": fields.get("request_path"),
-        "request_method": fields.get("request_method"),
-        "result": fields.get("result") or "success",
+        # 按 PG varchar 列宽裁剪，防长 URL/UA 触发 StringDataRightTruncation 导致审计漏记（完整路径在 request_path）
+        "trace_id": _clip(fields.get("trace_id") or gen_id("trc_"), 64),
+        "actor_id": _clip(fields.get("actor_id"), 64),
+        "actor_role": _clip(fields.get("actor_role"), 32),
+        "action": _clip(action, 64),
+        "resource_type": _clip(fields.get("resource_type"), 32),
+        "resource_id": _clip(fields.get("resource_id"), 64),
+        "ip": _clip(fields.get("ip"), 64),
+        "user_agent": _clip(fields.get("user_agent"), 255),
+        "request_path": _clip(fields.get("request_path"), 255),
+        "request_method": _clip(fields.get("request_method"), 16),
+        "result": _clip(fields.get("result") or "success", 16),
         "detail": _stringify(sanitize_for_log(fields.get("detail"))),
         "data_level": fields.get("data_level"),
         "created_at": normalize_ts(fields.get("created_at") or utcnow()),
     }
 
-    # 获取链尾哈希（并发安全：取最大 id 的 record_hash；全局单链跨租户连续，归属列仅作标记）
+    # 并发写链串行化：PG 下持事务级咨询锁至提交（会话内可重入，同一会话可多次写链），
+    # 防多 worker/线程同时读到同一链尾造成 prev_hash 分叉（R4-03 压测实测 44,657 条中出现 11,859 个分叉）。
+    bind = db.get_bind()
+    if bind is not None and bind.dialect.name == "postgresql":
+        from sqlalchemy import text as _text
+
+        db.execute(_text("SELECT pg_advisory_xact_lock(hashtext('zjl_audit_chain_global'))"))
+
+    # 获取链尾哈希（全局单链跨租户连续，归属列仅作标记）
     last = db.execute(
         select(AuditLog.record_hash).order_by(AuditLog.id.desc()).limit(1).execution_options(skip_tenant_filter=True)
     ).first()

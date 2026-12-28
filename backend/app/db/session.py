@@ -23,11 +23,13 @@ def _database_url() -> str:
     return get_settings().database_url
 
 
+# 连接池预算须满足：API_WORKERS*(DB_POOL_SIZE+DB_MAX_OVERFLOW) + WORKER_DB_POOL < PG max_connections
 engine = create_engine(
     _database_url(),
     pool_pre_ping=True,  # 连接断开自动重连
-    pool_size=20,
-    max_overflow=10,
+    pool_size=int(os.getenv("DB_POOL_SIZE", "12")),
+    max_overflow=int(os.getenv("DB_MAX_OVERFLOW", "8")),
+    pool_timeout=int(os.getenv("DB_POOL_TIMEOUT", "15")),
     echo=False,
 )
 

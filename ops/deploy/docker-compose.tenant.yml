@@ -1,0 +1,25 @@
+# R4-02 标准交付包 compose 覆盖模板（与根目录 docker-compose.prod.yml 叠加使用）
+# 用法：docker compose -f docker-compose.prod.yml -f ops/deploy/docker-compose.tenant.yml up -d
+# 提供多实例隔离（参数化项目名/容器名/端口）与并发参数化，不改动既有单机生产默认行为。
+
+services:
+  postgres:
+    container_name: ${ZJL_INSTANCE:-zjl}-postgres
+  redis:
+    container_name: ${ZJL_INSTANCE:-zjl}-redis
+  minio:
+    container_name: ${ZJL_INSTANCE:-zjl}-minio
+  api:
+    container_name: ${ZJL_INSTANCE:-zjl}-api
+    command: ["sh", "-c", "uvicorn backend.app.main:app --host 0.0.0.0 --port 8000 --workers ${API_WORKERS:-2}"]
+    ports:
+      - "${API_PORT:-8799}:8000"
+  worker:
+    container_name: ${ZJL_INSTANCE:-zjl}-worker
+    command: ["celery", "-A", "worker.celery_app", "worker", "--concurrency=${WORKER_CONCURRENCY:-2}", "--loglevel=info"]
+  beat:
+    container_name: ${ZJL_INSTANCE:-zjl}-beat
+  web:
+    container_name: ${ZJL_INSTANCE:-zjl}-web
+    ports:
+      - "${WEB_PORT:-8300}:80"

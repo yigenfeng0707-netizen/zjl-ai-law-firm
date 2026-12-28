@@ -1,5 +1,6 @@
 # 紫荆莲AI律所 — API 服务镜像（SPEC 1.4.1）
-FROM python:3.11-slim
+ARG PYTHON_BASE_IMAGE=python:3.11-slim
+FROM ${PYTHON_BASE_IMAGE}
 
 WORKDIR /app
 

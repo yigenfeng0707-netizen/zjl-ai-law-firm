@@ -1,0 +1,96 @@
+{
+  "total_requests": 2690,
+  "overall_p50_ms": 1056.52,
+  "overall_p95_ms": 2316.5,
+  "overall_p99_ms": 3304.87,
+  "5xx_or_err_total": 0,
+  "5xx_or_err_rate_pct": 0.0,
+  "429_total": 0,
+  "status_code_totals": {
+    "200": 2690
+  },
+  "by_endpoint": {
+    "case_create": {
+      "count": 400,
+      "mean_ms": 1867.42,
+      "p50_ms": 1693.37,
+      "p90_ms": 3073.81,
+      "p95_ms": 3405.49,
+      "p99_ms": 4174.52,
+      "max_ms": 4481.17,
+      "5xx_or_err_count": 0,
+      "429_count": 0,
+      "status_codes": {
+        "200": 400
+      }
+    },
+    "case_detail": {
+      "count": 670,
+      "mean_ms": 1002.14,
+      "p50_ms": 925.8,
+      "p90_ms": 1534.85,
+      "p95_ms": 1780.9,
+      "p99_ms": 2233.66,
+      "max_ms": 3082.14,
+      "5xx_or_err_count": 0,
+      "429_count": 0,
+      "status_codes": {
+        "200": 670
+      }
+    },
+    "case_list": {
+      "count": 818,
+      "mean_ms": 1012.99,
+      "p50_ms": 928.18,
+      "p90_ms": 1633.76,
+      "p95_ms": 1864.69,
+      "p99_ms": 2343.03,
+      "max_ms": 2828.6,
+      "5xx_or_err_count": 0,
+      "429_count": 0,
+      "status_codes": {
+        "200": 818
+      }
+    },
+    "crm_timeline": {
+      "count": 381,
+      "mean_ms": 1002.9,
+      "p50_ms": 909.28,
+      "p90_ms": 1539.46,
+      "p95_ms": 1777.5,
+      "p99_ms": 2562.08,
+      "max_ms": 2742.49,
+      "5xx_or_err_count": 0,
+      "429_count": 0,
+      "status_codes": {
+        "200": 381
+      }
+    },
+    "doc_upload": {
+      "count": 421,
+      "mean_ms": 1226.35,
+      "p50_ms": 1199.83,
+      "p90_ms": 1806.76,
+      "p95_ms": 2124.21,
+      "p99_ms": 2489.68,
+      "max_ms": 2686.89,
+      "5xx_or_err_count": 0,
+      "429_count": 0,
+      "status_codes": {
+        "200": 421
+      }
+    }
+  },
+  "wall_seconds": 66.17,
+  "throughput_rps": 40.65,
+  "cases_created_during_test": 400,
+  "cases_per_sec_created": 6.045,
+  "cases_per_day_equiv_24h": 522275,
+  "login_preauth_p50_ms": 861.67,
+  "login_preauth_p95_ms": 1020.3,
+  "tenant_id": "lt_f94d85",
+  "duplicate_case_no_count": 0,
+  "total_cases_in_tenant_db": 600,
+  "minio_objects_cleaned": 421,
+  "db_cleanup_done": true
+}

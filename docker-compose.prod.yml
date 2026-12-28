@@ -68,6 +68,8 @@ services:
     build:
       context: .
       dockerfile: infra/docker/Dockerfile.api
+      args:
+        PYTHON_BASE_IMAGE: ${PYTHON_BASE_IMAGE:-python:3.11-slim}
     image: zjl-api:latest
     container_name: zjl-api
     restart: unless-stopped
@@ -137,7 +139,7 @@ services:
     networks: [zjl-net]
 
   web:
-    image: nginx:alpine
+    image: ${NGINX_IMAGE:-nginx:alpine}
     container_name: zjl-web
     restart: unless-stopped
     ports:

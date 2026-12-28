@@ -1,0 +1,123 @@
+{
+  "total_requests": 1641,
+  "overall_p50_ms": 2033.27,
+  "overall_p95_ms": 3426.61,
+  "overall_p99_ms": 4218.76,
+  "5xx_or_err_total": 162,
+  "5xx_or_err_rate_pct": 9.872,
+  "429_total": 0,
+  "status_code_totals": {
+    "200": 1479,
+    "500": 85,
+    "ERR:ReadError": 77
+  },
+  "by_endpoint": {
+    "case_create": {
+      "count": 232,
+      "mean_ms": 2792.46,
+      "p50_ms": 2886.5,
+      "p90_ms": 4051.12,
+      "p95_ms": 4355.99,
+      "p99_ms": 4936.19,
+      "max_ms": 5116.18,
+      "5xx_or_err_count": 29,
+      "429_count": 0,
+      "status_codes": {
+        "200": 203,
+        "500": 20,
+        "ERR:ReadError": 9
+      },
+      "sample_errors": [
+        "Internal Server Error"
+      ]
+    },
+    "case_detail": {
+      "count": 407,
+      "mean_ms": 1894.04,
+      "p50_ms": 1918.59,
+      "p90_ms": 2742.9,
+      "p95_ms": 3049.24,
+      "p99_ms": 3477.18,
+      "max_ms": 3684.19,
+      "5xx_or_err_count": 37,
+      "429_count": 0,
+      "status_codes": {
+        "200": 370,
+        "500": 20,
+        "ERR:ReadError": 17
+      },
+      "sample_errors": [
+        "Internal Server Error"
+      ]
+    },
+    "case_list": {
+      "count": 534,
+      "mean_ms": 1848.87,
+      "p50_ms": 1900.19,
+      "p90_ms": 2803.61,
+      "p95_ms": 3116.89,
+      "p99_ms": 3492.45,
+      "max_ms": 3634.13,
+      "5xx_or_err_count": 50,
+      "429_count": 0,
+      "status_codes": {
+        "200": 484,
+        "ERR:ReadError": 34,
+        "500": 16
+      },
+      "sample_errors": [
+        "Internal Server Error"
+      ]
+    },
+    "crm_timeline": {
+      "count": 209,
+      "mean_ms": 1826.17,
+      "p50_ms": 1786.46,
+      "p90_ms": 2666.95,
+      "p95_ms": 2933.39,
+      "p99_ms": 3277.35,
+      "max_ms": 3638.09,
+      "5xx_or_err_count": 18,
+      "429_count": 0,
+      "status_codes": {
+        "200": 191,
+        "500": 10,
+        "ERR:ReadError": 8
+      },
+      "sample_errors": [
+        "Internal Server Error"
+      ]
+    },
+    "doc_upload": {
+      "count": 259,
+      "mean_ms": 2151.28,
+      "p50_ms": 2185.95,
+      "p90_ms": 3068.25,
+      "p95_ms": 3250.5,
+      "p99_ms": 3661.33,
+      "max_ms": 3951.24,
+      "5xx_or_err_count": 28,
+      "429_count": 0,
+      "status_codes": {
+        "200": 231,
+        "500": 19,
+        "ERR:ReadError": 9
+      },
+      "sample_errors": [
+        "Internal Server Error"
+      ]
+    }
+  },
+  "wall_seconds": 36.89,
+  "throughput_rps": 44.48,
+  "cases_created_during_test": 203,
+  "cases_per_sec_created": 5.503,
+  "cases_per_day_equiv_24h": 475433,
+  "login_preauth_p50_ms": 911.33,
+  "login_preauth_p95_ms": 1195.18,
+  "tenant_id": "lt_78e3af",
+  "duplicate_case_no_count": 0,
+  "total_cases_in_tenant_db": 603,
+  "minio_objects_cleaned": 231,
+  "db_cleanup_done": true
+}

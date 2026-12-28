@@ -19,9 +19,17 @@ router = APIRouter(prefix="/cases", tags=["案件"])
 
 
 def _next_case_no(db: Session) -> str:
+    from sqlalchemy import func, text
+
+    from backend.app.tenant.context import get_current_tenant_id
+
     year = _now_year()
-    count = db.execute(select(Case).where(Case.case_no.like(f"ZJL-{year}%"))).all()
-    return f"ZJL-{year}-{len(count) + 1:05d}"
+    tid = get_current_tenant_id()
+    if db.get_bind().dialect.name == "postgresql":
+        # 事务级咨询锁：同租户同年份串行分配编号，防止并发建案生成重复 case_no 撞复合唯一约束
+        db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"case_no:{tid}:{year}"})
+    count = db.execute(select(func.count(Case.id)).where(Case.case_no.like(f"ZJL-{year}%"))).scalar() or 0
+    return f"ZJL-{year}-{count + 1:05d}"
 
 
 def _now_year() -> int:

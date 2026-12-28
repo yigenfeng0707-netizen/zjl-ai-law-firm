@@ -217,6 +217,17 @@ def test_cross_tenant_isolation_zero_bypass(client):
         ),
         client.get(f"/api/v1/crm/clients/{cli_b}/timeline", headers=ha),
         client.get(f"/api/v1/crm/clients/{cli_a}/timeline", headers=hb),
+        client.get(f"/api/v1/doc-workbench/cases/{case_b}/workspaces", headers=ha),
+        client.post(
+            "/api/v1/crm/tickets",
+            json={"client_id": cli_b, "title": "越权工单", "description": "跨租户客户建工单"},
+            headers=ha,
+        ),
+        client.post(
+            "/api/v1/crm/tickets",
+            json={"client_id": cli_b, "title": "越权工单2", "description": "跨租户案件建工单", "case_id": case_a},
+            headers=hb,
+        ),
     ]
     for resp in checks:
         assert resp.status_code in (403, 404), f"跨租户未拦截：{resp.status_code} {resp.text}"

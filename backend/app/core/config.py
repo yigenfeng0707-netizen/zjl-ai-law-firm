@@ -122,6 +122,8 @@ class Settings(BaseSettings):
     # ---- Celery ----
     celery_task_timeout: int = 900
     celery_max_retries: int = 3
+    # task_acks_late=True 下 prefetch=1 会把并发消费者饿成串行（R4-03 实测并行因子 1.19 vs 3.87）
+    celery_prefetch_multiplier: int = 8
 
     # ---- V3.0 R3-03 通知中心与可选邮件 ----
     notify_email_enabled: bool = False

@@ -94,3 +94,50 @@ bash ops/backup/drill_restore.sh zjl_audit
 - [ ] 门禁通过率 > 95%
 - [ ] 备份任务成功（backups/ 有昨日文件且 SHA256 通过；异地同步正常）
 - [ ] 单案成本 < 200 元（成本看板/日志统计）
+
+## 五、容量基线与扩容阈值（R4-03 SCALE-03）
+
+> 完整实测数据与原始 JSON 见 `quality/reports/load_test_baseline_20261228.md` 与 `quality/reports/load_test_r4_baseline_summary_20261229.json`。
+> **声明**：现有数字实测于本机工作站（Intel Core Ultra 5 125H、15.7GB 内存、Windows + Docker Desktop，API 4 个 uvicorn worker、PG16/Redis7/MinIO 容器化且经宿主机映射端口访问，LLM 走 Mock）。下表 4C8G/8C16G 阈值为基于瓶颈证据的**工程推导阈值**，上线前须在目标 Linux 机型用 `scripts/load_test_r4.py` 复测校准。
+
+### 5.1 本机基线结果摘要
+
+| 场景 | 条件 | 结果（P50 / P95 / 可用性） |
+|---|---|---|
+| 50 并发混合业务 60s | 4 API worker，PG `max_connections=300`，池 `20+10` | P50 **1056.52ms** / P95 **2316.50ms**，**0 5xx / 0 429**（2690 全 200），新建案件 400 个零重号 |
+| 100 并发混合业务 30s | 同上（PG 提至 300） | P50 **2030.59ms** / P95 **3669.87ms**，**0 5xx / 0 429**（1560 全 200），新建案件 233 个零重号 |
+| 100 并发（PG 默认上限对照） | PG `max_connections=100`，4 worker × 池 `20+10` | `sorry, too many clients already` → 500×85 + 连接异常×77（**错误率 9.87%**） |
+| 限流验证 | 单用户突发 250 请求，阈值 120/min（真实 Redis） | **120 放行 / 130 返回 429**，无 5xx（必须 `TEST_USE_FAKE_REDIS=0` 共享真实 Redis） |
+| Celery 队列并发 | 并发=4，24 个 0.5s 探针任务，`task_acks_late=True` | 耗时 **3.244s**，并行因子 **3.70**（`prefetch=1` 旧默认仅 **1.19**；现默认 `CELERY_PREFETCH_MULTIPLIER=8`） |
+
+### 5.2 连接池预算铁律（防打爆 PG 或池内排队）
+
+1. **总连接上限约束**：`API_WORKERS × (DB_POOL_SIZE + DB_MAX_OVERFLOW) + CELERY_WORKER_DB_CONNS + 外部脚本/管理余量(≥15) ≤ PG max_connections`。
+   - 默认 `docker-compose.prod.yml` 为 `--workers 2`，`DB_POOL_SIZE=12, DB_MAX_OVERFLOW=8`（20/进程）时 API 最多占 40 连接，远低于 PG 默认 100。
+   - 若把 `API_WORKERS` 提到 **4** 并希望池在 100 并发下不内部排队（单 worker 池建议 30），必须把 **PG `max_connections` 提至 ≥200**（4 worker × 30 = 120，加 worker 与余量后仍 <200）。
+2. **单进程池容量约束**：单进程 `DB_POOL_SIZE + DB_MAX_OVERFLOW` 应 ≥ 单进程峰值同时占用连接的请求线程数（目标 50 并发按 2 worker 约 25/worker 建议 ≥30；4 worker 约 13~25/worker 建议 20~30），避免 `QueuePool ... timeout 15.00` 错误。
+3. **限流与防重放必须共享真实 Redis**：生产 `.env` 必须确认 `TEST_USE_FAKE_REDIS=0`（代码默认已改为真实 Redis），否则多 worker 各自进程内计桶，阈值成倍放大且 nonce 跨进程可重放。
+4. **Celery 并发配置**：默认 `task_acks_late=True` + `CELERY_PREFETCH_MULTIPLIER=8`；Redis 默认 `visibility_timeout` 必须大于任务最长硬超时（默认 3600s > 管道任务 1800s）。
+
+### 5.3 4C8G / 8C16G 容量与扩容触发阈值（工程推导值，待目标机实测校准）
+
+业务容量前提：SCALE-03 业务量基准为 **100 案件/日**（8h 工作窗平均仅 0.0035 案/秒，峰值按 20 倍集中计约 0.07 案/秒；即使 LLM 全流程单案 5–15 分钟，3 个 Celery worker 并发槽位也可在日内消化）。因此容量瓶颈主要在**在线交互并发、数据库连接、队列积压与 LLM 网关限流**而非建案频率。
+
+| 档位 | 推荐进程配置 | 适用规模（工程估算） | 扩容/升档触发阈值（持续 ≥5 分钟或连续 3 个周期触发） | 扩容动作 |
+|---|---|---|---|---|
+| **4C8G 单机**（小规模律所起步） | `API_WORKERS=2`、`DB_POOL_SIZE=12/DB_MAX_OVERFLOW=8`、PG `max_connections=100~150`、`WORKER_CONCURRENCY=4`、`CELERY_PREFETCH_MULTIPLIER=8` | 50 在线并发内、≤100 案件/日、同时在跑 LLM 管道 ≤8 条 | API CPU 均值 >70% 或容器 CPU 节流；业务接口 **P95 > 1.5s**（同网内网目标）或 P50 翻倍；PG 连接使用率 **>80%**；`default` Celery 队列积压 **>10 条** 且老任务等待 **>15 分钟**；PG 内存/缓存命中 <95% | 同机先把 `API_WORKERS` 调至 3–4（同步把 PG `max_connections` 提至 200 并核算池预算），或 Celery 并发上调（受 LLM 网关并发配额约束）；若宿主机 CPU/内存仍超水位则升 8C16G |
+| **8C16G 单机**（中型律所/多部门） | `API_WORKERS=4`、`DB_POOL_SIZE=15/DB_MAX_OVERFLOW=15`（合计 120，PG `max_connections=300`）、`WORKER_CONCURRENCY=8` | 100 在线并发内、≤300 案件/日（峰值 LLM 并发 ≤20 需结合网关 RPM/并发上限确认） | 接口 P95 > 1.5s（内网）或错误率 >0.5%；PG 连接使用率 >75%；Celery 积压 **>30 条** 或队列等待 >20 分钟；宿主机可用内存 <20% 或 Swap 持续增长 | 拆分为 API 节点与 Worker 节点分离部署（横向加 worker 容器），数据库独立升档或引入 PgBouncer（连接池事务模式） |
+| **多实例/共享多租户（≥3 家律所共用或 >8C16G 单机）** | Nginx/LB 后多 API 实例 + 独立 PG 主从/读写分离 + Redis 独立实例 + 独立 MinIO/OSS | 多租户规模化（R4 租户隔离已就绪，跨租户数据按 `tenant_id` 强制隔离） | 任一 API 实例 P95 持续超标且扩容单机进程无效；单租户批量导入挤占共享资源；PG IOPS 饱和 | 按租户分级迁移高负载租户到独享实例（`ops/deploy/docker-compose.tenant.yml` 支持独立实例前缀与端口）；横向增加 API 容器与 Celery worker 队列分组（案件管道与轻任务分队列） |
+
+### 5.4 标准复测命令（目标 Linux 服务器）
+
+```bash
+# 1) 混合压测：50 并发 60s 与 100 并发 30s（脚本自建临时隔离租户 lt_* 并清理，--base-url 指向内网 API 或公网网关）
+python scripts/load_test_r4.py --base-url https://<目标域名或内网IP> --mode mixed --concurrency 50 --duration 60 --ramp-seconds 5 --json-out quality/reports/load50_<日期>.json
+python scripts/load_test_r4.py --base-url https://<目标域名或内网IP> --mode mixed --concurrency 100 --duration 30 --ramp-seconds 5 --timeout 60 --json-out quality/reports/load100_<日期>.json
+# 2) 限流与队列验证（队列测试默认在 Redis DB 15 上跑探针并清理）
+python scripts/load_test_r4.py --base-url http://127.0.0.1:8000 --mode rate-limit --burst 250 --concurrency 40
+python scripts/load_test_r4.py --mode celery-queue --queue-tasks 24 --queue-concurrency 4 --redis-db 15
+```
+
+注意：压测前确认目标环境 `TEST_USE_FAKE_REDIS=0`（否则单进程/多进程限流验证结果失真）；压测账号使用独立临时租户避免污染生产案件统计。
