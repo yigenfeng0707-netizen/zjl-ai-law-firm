@@ -168,6 +168,21 @@ class TestCommercialSourceDraftPolicy:
         assert db.query(Precedent).filter_by(case_no=precedent_commercial["case_no"]).one().status == "published"
 
 
+class TestTemporalComparison:
+    """PG 的 TIMESTAMPTZ 读回为 aware datetime，种子幂等比较必须不受 naive/aware 影响。"""
+
+    def test_apply_changes_ignores_naive_aware_equivalence(self):
+        from datetime import UTC, datetime
+
+        class Obj:
+            effective_date = datetime(2021, 1, 1, tzinfo=UTC)
+            note = "same"
+
+        obj = Obj()
+        assert seed._apply_changes(obj, {"effective_date": datetime(2021, 1, 1), "note": "same"}) is False
+        assert seed._apply_changes(obj, {"effective_date": datetime(2021, 1, 2), "note": "same"}) is True
+
+
 class TestVerifyRollout:
     def test_report_counts_and_citation_sample(self, db, monkeypatch):
         official = {

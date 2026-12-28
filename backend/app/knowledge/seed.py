@@ -576,8 +576,21 @@ ALL_ONTOLOGY_RELATIONS: list[tuple] = ONTOLOGY_RELATIONS + ONTOLOGY_RELATIONS_EX
 # ================= 幂等种子入口 =================
 
 
+def _normalize_temporal(value):
+    """PG TIMESTAMPTZ 读回为 aware datetime，而种子值可能是 naive；比较前统一为微秒级 naive UTC。"""
+    from datetime import date, datetime
+
+    if isinstance(value, datetime):
+        if value.tzinfo is not None:
+            value = value.astimezone(UTC).replace(tzinfo=None)
+        return value
+    if isinstance(value, date):
+        return datetime(value.year, value.month, value.day)
+    return value
+
+
 def _apply_changes(obj, fields: dict) -> bool:
-    changed = any(getattr(obj, k, None) != v for k, v in fields.items())
+    changed = any(_normalize_temporal(getattr(obj, k, None)) != _normalize_temporal(v) for k, v in fields.items())
     if changed:
         for k, v in fields.items():
             setattr(obj, k, v)
