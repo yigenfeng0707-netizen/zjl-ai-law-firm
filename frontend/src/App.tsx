@@ -6,6 +6,7 @@ import { Cases, Header, Login, Review } from './pages'
 import { Crm, Pay, Tools } from './tools'
 import { Legal } from './legal'
 import { AdminKb } from './admin-kb'
+import { DigitalStaff } from './digital-staff'
 
 function Queue() {
   const [items, setItems] = useState<any[]>([])
@@ -87,6 +88,7 @@ export default function App() {
         <Route path="/review" element={<Guard><Review /></Guard>} />
         <Route path="/legal" element={<Legal />} />
         <Route path="/admin/kb" element={<Guard><AdminKb /></Guard>} />
+        <Route path="/digital-staff" element={<Guard><DigitalStaff /></Guard>} />
         <Route path="*" element={<Navigate to={isLoggedIn() ? '/cases' : '/login'} replace />} />
       </Routes>
     </BrowserRouter>

@@ -16,11 +16,16 @@ const RISK_COLOR: Record<string, string> = {
 export function Header() {
   const nav = useNavigate()
   const [canKb, setCanKb] = useState(false)
+  const [canDigital, setCanDigital] = useState(false)
   useEffect(() => {
-    if (!isLoggedIn()) { setCanKb(false); return }
+    if (!isLoggedIn()) { setCanKb(false); setCanDigital(false); return }
     api.get<{ roles?: string[] }>('/auth/me')
-      .then(m => setCanKb((m.roles || []).some(r => ['admin', 'super_admin', 'managing_partner'].includes(r))))
-      .catch(() => setCanKb(false))
+      .then(m => {
+        const roles = m.roles || []
+        setCanKb(roles.some(r => ['admin', 'super_admin', 'managing_partner'].includes(r)))
+        setCanDigital(roles.some(r => ['admin', 'super_admin', 'managing_partner', 'lawyer', 'paralegal'].includes(r)))
+      })
+      .catch(() => { setCanKb(false); setCanDigital(false) })
   }, [])
   return (
     <header className="topbar">
@@ -34,6 +39,7 @@ export function Header() {
         <Link to="/tools">工具箱</Link>
         <Link to="/progress">客户端查询</Link>
         <Link to="/legal">协议与隐私</Link>
+        {canDigital && <Link to="/digital-staff">AI 律师助理</Link>}
         {canKb && <Link to="/admin/kb">知识运营</Link>}
       </nav>
       <button
