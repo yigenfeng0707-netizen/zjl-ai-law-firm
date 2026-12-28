@@ -111,6 +111,7 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
       - name: pip-audit 依赖漏洞扫描（高危阻断，SPEC SEC-01）
         run: |
+          pip install --upgrade pip setuptools wheel
           pip install pip-audit
           pip install -e ".[dev]"
           python - <<'PY'
