@@ -55,6 +55,47 @@ class TestJWT:
         with pytest.raises(DomainError):
             decode_token("garbage.token.here")
 
+    def test_jwt_algorithm_allowlist_and_cross_alg_rejected(self, monkeypatch):
+        import jwt as pyjwt
+
+        from backend.app.core.config import get_settings
+
+        settings = get_settings()
+        other = pyjwt.encode({"sub": "u1", "type": "access", "jti": "j1"}, settings.secret_key, algorithm="HS512")
+        with pytest.raises(DomainError, match="令牌无效"):
+            decode_token(other, check_revoked=False)
+
+        monkeypatch.setattr(settings, "jwt_algorithm", "none")
+        with pytest.raises(DomainError) as exc:
+            decode_token(other, check_revoked=False)
+        assert exc.value.code == "JWT_ALGORITHM_FORBIDDEN"
+
+    def test_vulnerable_jose_and_ecdsa_not_installed(self):
+        import importlib.util
+
+        assert importlib.util.find_spec("jose") is None
+        assert importlib.util.find_spec("ecdsa") is None
+
+    def test_pillow_imagemath_cve_non_reachability_guard(self):
+        """CVE-2026-137940 无修复版定向豁免依据：代码若引入 ImageMath 则本测试立即拦截。"""
+        import ast
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parents[2] / "backend"
+        offenders = []
+        for py in root.rglob("*.py"):
+            tree = ast.parse(py.read_text(encoding="utf-8"), filename=str(py))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Name) and node.id == "ImageMath":
+                    offenders.append(str(py))
+                elif isinstance(node, ast.Attribute) and node.attr == "ImageMath":
+                    offenders.append(str(py))
+                elif isinstance(node, (ast.Import, ast.ImportFrom)):
+                    names = [getattr(node, "module", "") or ""] + [a.name for a in node.names]
+                    if any("ImageMath" in n for n in names):
+                        offenders.append(str(py))
+        assert offenders == [], f"引入 ImageMath 前须先移除 CVE-2026-137940 豁免并升级 Pillow: {offenders}"
+
     def test_revoke_blocks_replay(self, db):
         """吊销后旧令牌不可再用（防重放）"""
         user = _make_user(db)

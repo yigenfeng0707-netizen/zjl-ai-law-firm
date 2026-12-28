@@ -80,7 +80,7 @@ SKIP_TESTS=1 bash ops/deploy/deploy_prod.sh   # 跳过单测（紧急发布用�
 - 2026-12-28 知识运营与扩容进展（代码完成、**尚未部署生产**）：T-16 运营后台前后端完成（`/admin/kb`，双人复核/自审与自失效拦截、模板回滚、法规版本链、导入预检、法宝预览）；种子库规模达 1119 条法规条文（现行有效法名 152 个，≥10 条的法规 27 部）、判例 52、模板 36、规则 63；修复草稿法条/向量/风险规则/模板被正式推理使用的问题；T-15 仍待生产导入与复核确认。T-18 已交付评测/门禁脚本与 300 条候选任务池（50 个公开案例衍生、`pending_lawyer`），真实 ≥300 独立案例与律师双标未完成。
 - **北大法宝积分预警**：可用余额仅剩 **100 分**（2027-01-01 到期）；本地 `PKULAW_DAILY_CALL_BUDGET` 已调为 4 次/日，剩余法规扩容改走国家法律法规数据库官方免费接口。
 - 代码侧已完成（2026-12-28 本地提交，**尚未部署生产**）：R2-04 TOTP MFA、R2-05 httpOnly Cookie+CSRF、R2-06 审计根锚定代码、R2-08 支付关单/退款/对账代码、R2-09 prompt 登记；R2-07 PIPIA 初评与 R2-12 基线检查表已产出
-- 仍待外部依赖/决策：CA 电子签章合同、异地备份存储凭据、律师标注真实评测集与负责人、知识库法规发布审核、私有化模型硬件/预算、4C8G 升级与 GitHub CI 计费/自托管 runner 决策；前端 Playwright E2E 与 OTel 属研发排期项（R3-05/06）
+- 仍待外部依赖/决策：CA 电子签章合同、异地备份存储凭据、律师标注真实评测集与负责人、知识库法规发布审核、私有化模型硬件/预算、4C8G 升级与自托管 runner 备用通道；前端 Playwright E2E 与 OTel 属研发排期项（R3-05/06）。GitHub 仓库已于 2026-12-28 经所有者确认转为公开（公开前扫描无 `.env`/私钥/令牌历史），`GH_TOKEN` 用户变量与插件连接器已统一为 `yigenfeng0707-netizen`，托管 GitHub Actions 计费阻塞随之解除
 
 ## 升级路线 V3.0（2026-12-28 专家团会商）
 
@@ -91,8 +91,8 @@ SKIP_TESTS=1 bash ops/deploy/deploy_prod.sh   # 跳过单测（紧急发布用�
 - 核心决策：生产升 4C8G + 旧机做 staging；官方源预置基线 + 商业源双人复核；真实评测先 100 条试点再扩 300；私有模型/CA 设门禁；渐进式租户化（先 `tenant_id` 预留，后多租户）；CI 自托管 runner 备用通道
 - 可推广验收：第二家律所开通 ≤1 人日；租户隔离 0 越权；1 标杆 + 3 种子所试点；单案成本可计量
 - 数字员工专项（专家团把关）：`docs/upgrade/PLAN_DIGITAL_STAFF.md`（首批 3 个内部 AI 律师助理；对外/2D 数字人壳暂缓，D1–D3 门禁放行）
-- **截至 2026-12-28 最新工作区快照（未提交、未推送、未部署生产）**：生产仍运行不含知识运营后台的数字员工旧包；本地已领先 `origin/master` 11 个提交，另有本轮未提交加固：迁移 head `0009_digital_staff_hardening`；数字员工补齐 SECRET/强制人工前置拦截、输入脱敏与消息加密、角色独立开关、角色提示词实际注入与登记、QAGate 收尾、独立律师接管待办与结案闭环；主流程补齐案件级 SECRET 三层公域拒绝（API/工作台、Celery worker 存量任务兜底、数字员工）。默认建案仍为 `secret`，非涉密业务须显式选择 `internal`/`public`。
-- 本轮验证：全量单测 **229 passed、覆盖率 80.14%**（门禁 ≥70%）；真实 PG16+pgvector + Redis（`0001→0009`）集成测试 **9 passed**；前端 `npm run build` 通过；预检脚本通过。`0005→0009` 双向迁移与 `origin/master` 旧 ORM 兼容演练见 `quality/reports/migration_rollback_20261228.md`；数字员工最新离线报告 `quality/reports/eval_digital_staff_20261228_100125.md` 明确标注 `deterministic_mock`，正式 G2/G3 仍需真实 LLM 与律师复核试点。
+- **截至 2026-12-28 推送状态（主干代码已推送、尚未部署生产）**：生产仍运行不含知识运营后台和数字员工的旧包；加固代码已推送至 `origin/master`，包含迁移 head `0009_digital_staff_hardening`、数字员工 SECRET/强制人工前置拦截、输入脱敏与消息加密、角色独立开关、角色提示词实际注入与登记、QAGate 收尾、独立律师接管待办与结案闭环，以及主流程案件级 SECRET 三层公域拒绝（API/工作台、Celery worker 存量任务兜底、数字员工）。默认建案仍为 `secret`，非涉密业务须显式选择 `internal`/`public`。
+- 本轮验证：全量单测 **232 passed、覆盖率 80.16%**（门禁 ≥70%，含无 `.env` 干净副本 CI 同款命令复现）；真实 PG16+pgvector + Redis（`0001→0009`）集成测试 **9 passed**；前端 `npm run build` 通过；预检脚本通过。JWT 依赖由存在无修复版算法混淆漏洞的 `python-jose` 更换为 `PyJWT`（连带移除 `ecdsa` Minerva 侧信道依赖），严格依赖审计通过；`Pillow CVE-2026-137940` 无上游修复版且仅影响 `ImageMath`，代码不可达（有 AST 守卫测试），在 CI 中作单一编号定向豁免，上游修复后须移除。`0005→0009` 双向迁移与 `origin/master` 旧 ORM 兼容演练见 `quality/reports/migration_rollback_20261228.md`；数字员工最新离线报告 `quality/reports/eval_digital_staff_20261228_100125.md` 明确标注 `deterministic_mock`，正式 G2/G3 仍需真实 LLM 与律师复核试点。
 
 ## 铁律（SPEC 第四章，任何开发不得突破）
 

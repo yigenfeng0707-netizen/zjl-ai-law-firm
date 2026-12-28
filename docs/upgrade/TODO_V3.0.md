@@ -58,6 +58,8 @@
 
 **R1 退出标准**：M1 达成——生产完成知识库/运营上线并可引用追溯；staging 可用；异地备份与恢复演练通过；CI 门禁不依赖单点；发布回滚演练通过。
 
+> **R1-08 CI 进展（2026-12-28）**：经所有者明确指令仓库已转公开（公开前密钥/`.env` 历史扫描干净），`GH_TOKEN` 用户级与插件连接器已更正为 `yigenfeng0707-netizen`；托管 GitHub Actions 已解除账号付款阻塞并真实执行 job。首轮 lint 与 unit-test 通过，`security-scan`（pip-audit 审本地包自身）与 `integration-test`（迁移步骤缺 `SECRET_KEY`）配置缺陷已修复；审计另查出 `python-jose`/`ecdsa` 无修复版 CVE 链，已替换为 `PyJWT`（HS 算法白名单）连根移除，Pillow 不可达 CVE 采用单一编号豁免 + AST 防引入守卫。最终 CI 全绿、master 分支保护与自托管 runner 备用通道落地前 R1-08 仍保持未完成。
+
 ---
 
 ## R2（第 3–6 周）可信法律能力 — 26 人日（不含条件实施项）

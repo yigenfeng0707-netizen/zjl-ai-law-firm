@@ -15,8 +15,8 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ env.PYTHON_VERSION }}
       - name: Install ruff
@@ -31,8 +31,8 @@ jobs:
     runs-on: ubuntu-latest
     needs: lint
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ env.PYTHON_VERSION }}
       - name: Install dependencies
@@ -76,8 +76,8 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ env.PYTHON_VERSION }}
       - name: Install dependencies
@@ -87,6 +87,7 @@ jobs:
       - name: Run migrations
         env:
           DATABASE_URL: postgresql+psycopg://zjl_admin:test-password@localhost:5432/zjl_law
+          SECRET_KEY: ci-secret-key-32-chars-minimum-length!!
         run: alembic upgrade head
       - name: Run integration tests
         env:
@@ -104,15 +105,34 @@ jobs:
     runs-on: ubuntu-latest
     needs: lint
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ env.PYTHON_VERSION }}
       - name: pip-audit 依赖漏洞扫描（高危阻断，SPEC SEC-01）
         run: |
           pip install pip-audit
           pip install -e ".[dev]"
-          pip-audit --strict
+          python - <<'PY'
+          import importlib.metadata as md
+          import json
+          from pathlib import Path
+
+          lines = set()
+          for dist in md.distributions():
+              direct = json.loads(dist.read_text("direct_url.json") or "{}")
+              if direct.get("dir_info", {}).get("editable"):
+                  continue
+              name = dist.metadata.get("Name")
+              if name and name.lower() != "zjl-law-ai-platform":
+                  lines.add(f"{name}=={dist.version}")
+          Path("audit-requirements.txt").write_text("\n".join(sorted(lines)) + "\n", encoding="utf-8")
+          print(f"Auditing {len(lines)} pinned third-party packages")
+          PY
+          # CVE-2026-137940 仅影响 PIL.ImageMath 的 INT32_MIN/-1 溢出且上游暂无修复版；
+          # 本项目 seal.py 仅做 PNG 绘制/转换、从不调用 ImageMath（test_security.py 含 AST 守卫）。
+          # 上游发布修复版后必须移除下方 --ignore-vuln。
+          pip-audit --strict --disable-pip --no-deps -r audit-requirements.txt --ignore-vuln CVE-2026-137940
 
   # ============ 镜像构建 ============
   build:
@@ -120,7 +140,7 @@ jobs:
     needs: [unit-test, integration-test]
     if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: docker/setup-buildx-action@v3
       - name: Build API image
         uses: docker/build-push-action@v6

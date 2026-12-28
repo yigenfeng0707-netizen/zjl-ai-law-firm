@@ -12,7 +12,8 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from jose import JWTError, jwt
+import jwt
+from jwt import InvalidTokenError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -31,9 +32,16 @@ _SID_REVOKED_PREFIX = "jwt:sid_revoked:"  # 会话族吊销（复用检测时吊
 _RV_TTL_MARGIN = 60
 
 
+def _jwt_algorithm() -> str:
+    alg = get_settings().jwt_algorithm
+    if alg not in {"HS256", "HS384", "HS512"}:
+        raise DomainError("JWT 算法不在允许白名单内", code="JWT_ALGORITHM_FORBIDDEN")
+    return alg
+
+
 def _encode(payload: dict[str, Any]) -> str:
     settings = get_settings()
-    return jwt.encode(payload, settings.secret_key, algorithm=settings.jwt_algorithm)
+    return jwt.encode(payload, settings.secret_key, algorithm=_jwt_algorithm())
 
 
 def create_token_pair(user: User, role_codes: list[str], sid: str | None = None) -> tuple[str, str]:
@@ -74,8 +82,8 @@ def create_token_pair(user: User, role_codes: list[str], sid: str | None = None)
 def decode_token(token: str, expected_type: str = ACCESS_TYPE, check_revoked: bool = True) -> dict[str, Any]:
     settings = get_settings()
     try:
-        payload = jwt.decode(token, settings.secret_key, algorithms=[settings.jwt_algorithm])
-    except JWTError as e:
+        payload = jwt.decode(token, settings.secret_key, algorithms=[_jwt_algorithm()])
+    except InvalidTokenError as e:
         raise DomainError("令牌无效或已过期", code="TOKEN_INVALID") from e
     if payload.get("type") != expected_type:
         raise DomainError("令牌类型错误", code="TOKEN_TYPE_MISMATCH")
