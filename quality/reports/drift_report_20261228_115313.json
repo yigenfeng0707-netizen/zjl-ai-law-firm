@@ -1,0 +1,52 @@
+{
+  "window_days": 1,
+  "since": "2026-12-27T11:53:13.322099",
+  "generated_at": "2026-12-28T11:53:13.331886",
+  "metrics": {
+    "gate_fail_rate": 0.4,
+    "degraded_rate": 0.0,
+    "fallback_rate": 0.6667,
+    "llm_parse_error_rate": 0.3333,
+    "human_reject_rate": 0.6667,
+    "avg_case_cost_cny": null
+  },
+  "samples": {
+    "agent_runs": 5,
+    "gate_runs": 5,
+    "llm_calls": 6,
+    "review_decisions": 3,
+    "distinct_cases": 0
+  },
+  "thresholds": {
+    "gate_fail_rate": 0.5,
+    "fallback_rate": 0.4,
+    "human_reject_rate": 0.3,
+    "llm_parse_error_rate": 0.2
+  },
+  "min_samples": 1,
+  "breaches": [
+    {
+      "metric": "fallback_rate",
+      "value": 0.6667,
+      "threshold": 0.4,
+      "samples": 6,
+      "message": "线上漂移告警：fallback_rate = 66.67% 超过阈值 40.00%（样本 6）"
+    },
+    {
+      "metric": "human_reject_rate",
+      "value": 0.6667,
+      "threshold": 0.3,
+      "samples": 3,
+      "message": "线上漂移告警：human_reject_rate = 66.67% 超过阈值 30.00%（样本 3）"
+    },
+    {
+      "metric": "llm_parse_error_rate",
+      "value": 0.3333,
+      "threshold": 0.2,
+      "samples": 6,
+      "message": "线上漂移告警：llm_parse_error_rate = 33.33% 超过阈值 20.00%（样本 6）"
+    }
+  ],
+  "alerts_created": 3,
+  "archived_files": []
+}
