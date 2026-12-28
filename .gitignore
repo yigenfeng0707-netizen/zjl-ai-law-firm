@@ -39,6 +39,7 @@ desktop.ini
 *.sql.gz
 backups/
 pgdata/
+audit_anchors/
 
 # ==== 容器卷 ====
 .minio-data/

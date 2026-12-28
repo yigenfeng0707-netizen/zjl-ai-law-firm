@@ -75,6 +75,8 @@ services:
     environment:
       - PYTHONPATH=/app  # editable 安装未覆盖 orchestrator/worker，显式补齐
     command: ["uvicorn", "backend.app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]
+    volumes:
+      - ./audit_anchors:/app/audit_anchors
     ports:
       - "8799:8000"
     depends_on:

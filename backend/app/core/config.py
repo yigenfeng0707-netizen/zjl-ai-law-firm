@@ -98,6 +98,8 @@ class Settings(BaseSettings):
 
     # ---- 审计 ----
     audit_retention_days: int = 180
+    audit_anchor_dir: str = "audit_anchors"  # 每日哈希链根锚定文件目录（可挂载到独立存储/WORM）
+    audit_anchor_remote_dir: str = ""  # 可选：锚定文件同步到的第二目录/对象存储挂载点
 
     # ---- 支付宝（阶段四：留空自动 mock 模式；沙箱/生产填商户密钥）----
     alipay_app_id: str = ""

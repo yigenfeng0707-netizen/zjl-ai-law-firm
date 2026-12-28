@@ -108,9 +108,12 @@ def _stringify(value) -> str | None:
     return json.dumps(value, ensure_ascii=False, default=str)
 
 
-def verify_chain(db: Session, limit: int = 5000) -> tuple[bool, int, list[int]]:
+def verify_chain(db: Session, limit: int | None = None) -> tuple[bool, int, list[int]]:
     """校验哈希链完整性（监管核查导出用）。返回 (是否完整, 校验条数, 断点id列表)"""
-    rows = db.execute(select(AuditLog).order_by(AuditLog.id.asc()).limit(limit)).scalars().all()
+    stmt = select(AuditLog).order_by(AuditLog.id.asc())
+    if limit:
+        stmt = stmt.limit(limit)
+    rows = db.execute(stmt).scalars().all()
 
     broken: list[int] = []
     prev_hash = GENESIS
