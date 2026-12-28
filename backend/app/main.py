@@ -20,10 +20,13 @@ from backend.app.api.v1 import (
     cases,
     crm,
     digital_staff,
+    doc_workbench,
     documents,
     esign,
     health,
     kb_admin,
+    notifications,
+    observability,
     ocr,
     payment,
     privacy,
@@ -31,16 +34,10 @@ from backend.app.api.v1 import (
 )
 from backend.app.core.config import get_settings
 from backend.app.middleware import RequestContextMiddleware
+from backend.app.observability.logs import configure_logging
+from backend.app.observability.tracing import instrument_fastapi, setup_tracing
 
-structlog.configure(
-    processors=[
-        structlog.processors.add_log_level,
-        structlog.processors.TimeStamper(fmt="iso"),
-        structlog.processors.JSONRenderer(ensure_ascii=False),
-    ],
-    wrapper_class=structlog.BoundLogger,
-    cache_logger_on_first_use=True,
-)
+configure_logging()
 
 logger = structlog.get_logger()
 
@@ -103,6 +100,13 @@ def create_app() -> FastAPI:
     app.include_router(privacy.router, prefix=api_prefix)
     app.include_router(kb_admin.router, prefix=api_prefix)
     app.include_router(digital_staff.router, prefix=api_prefix)
+    app.include_router(notifications.router, prefix=api_prefix)
+    app.include_router(doc_workbench.router, prefix=api_prefix)
+    app.include_router(observability.router, prefix=api_prefix)
+
+    # OpenTelemetry（R3-06 OBS-01）
+    setup_tracing(settings)
+    instrument_fastapi(app)
 
     # ---- 全局异常映射（领域错误 → 正确 HTTP 状态）----
     from fastapi import HTTPException
@@ -130,6 +134,17 @@ def create_app() -> FastAPI:
             status = 401
         elif exc.code in ("CASE_NOT_FOUND", "CLIENT_NOT_FOUND", "USER_UNAVAILABLE"):
             status = 404
+        elif exc.code in (
+            "WORKSPACE_NOT_FOUND",
+            "VERSION_NOT_FOUND",
+            "NOTIFICATION_NOT_FOUND",
+            "EMAIL_DELIVERY_NOT_FOUND",
+            "ANNOTATION_NOT_FOUND",
+            "SUGGESTION_NOT_FOUND",
+        ):
+            status = 404
+        elif exc.code in ("VERSION_CONFLICT", "ANCHOR_STALE", "SUGGESTION_ALREADY_DECIDED"):
+            status = 409
         return _JSON(status_code=status, content={"code": exc.code, "message": exc.message})
 
     @app.exception_handler(HTTPException)

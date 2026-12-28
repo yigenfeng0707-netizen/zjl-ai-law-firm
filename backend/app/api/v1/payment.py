@@ -257,4 +257,23 @@ def _apply_notify(db: Session, data: dict) -> str:
     order.trade_no = data.get("trade_no")
     order.paid_at = datetime.utcnow()
     db.commit()
+    try:
+        from backend.app.notify.service import notify_many, resolve_recipient_ids
+
+        recipients = resolve_recipient_ids(
+            db,
+            user_ids=[order.created_by] if order.created_by else None,
+            role_codes=["finance"],
+        )
+        notify_many(
+            db,
+            recipients,
+            type="payment_succeeded",
+            title=f"支付成功：{order.subject}"[:120],
+            body=f"订单 {order.order_no} 已到账 {float(order.amount):.2f} 元。",
+            link_url="/pay",
+            dedup_key=f"payment_paid:{order.order_no}",
+        )
+    except Exception:  # noqa: BLE001, S110 通知失败不影响已入账回调结果
+        pass
     return "success"

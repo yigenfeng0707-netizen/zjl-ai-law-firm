@@ -784,6 +784,186 @@ class DigitalStaffHandoff(TimestampMixin, Base):
     __table_args__ = (UniqueConstraint("session_id", name="uq_dsh_session_id"),)
 
 
+# ================= V3.0 R3-03 通知中心 =================
+
+
+class Notification(Base):
+    """站内通知（按收件人隔离；dedup_key 防同一事件重复轰炸；正文仅存脱敏摘要）"""
+
+    __tablename__ = "notifications"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: gen_id("ntf_"))
+    recipient_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    type: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    body: Mapped[str | None] = mapped_column(Text, nullable=True)
+    link_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    case_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    dedup_key: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False, index=True
+    )
+
+    __table_args__ = (UniqueConstraint("recipient_id", "dedup_key", name="uq_notification_recipient_dedup"),)
+
+
+class NotificationEmailDelivery(TimestampMixin, Base):
+    """可选邮件投递队列（失败退避重试，支持人工重发）"""
+
+    __tablename__ = "notification_email_deliveries"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: gen_id("eml_"))
+    notification_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("notifications.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    to_email: Mapped[str] = mapped_column(String(255), nullable=False)
+    subject: Mapped[str] = mapped_column(String(255), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(16), default="pending", nullable=False, index=True
+    )  # pending/sent/failed/skipped
+    attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
+    last_error: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    next_retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+# ================= V3.0 R3-07 LLM 用量与告警 =================
+
+
+class LlmUsageRecord(Base):
+    """LLM 单次调用用量明细（成本看板与解析失败/兜底漂移监测的数据源）"""
+
+    __tablename__ = "llm_usage_records"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: gen_id("llu_"))
+    case_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    trace_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), default="default", nullable=False, index=True)
+    agent_name: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    model: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    tier: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    prompt_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    completion_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    total_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    cost_cny: Mapped[Decimal] = mapped_column(sa_types.Numeric(12, 6), default=0, nullable=False)
+    latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    fallback: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    mock: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    json_parse_error: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False, index=True
+    )
+
+
+class OpsAlertEvent(Base):
+    """成本/预算/漂移阈值告警事件（dedup_key 防止同一周期重复告警）"""
+
+    __tablename__ = "ops_alert_events"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: gen_id("alt_"))
+    kind: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
+    severity: Mapped[str] = mapped_column(String(16), default="warning", nullable=False)
+    metric_value: Mapped[float] = mapped_column(sa_types.Float, nullable=False)
+    threshold: Mapped[float] = mapped_column(sa_types.Float, nullable=False)
+    message: Mapped[str] = mapped_column(String(500), nullable=False)
+    dedup_key: Mapped[str] = mapped_column(String(160), nullable=False, unique=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False, index=True
+    )
+
+
+# ================= V3.0 R3-01 文书工作台 =================
+
+
+class DocumentWorkspace(TimestampMixin, Base):
+    """文书工作稿（version 乐观锁；终审绑定 final_content_sha256，内容再变更自动失效）"""
+
+    __tablename__ = "document_workspaces"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: gen_id("ws_"))
+    case_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("cases.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    doc_type: Mapped[str] = mapped_column(String(32), default="indictment", nullable=False)
+    content: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    status: Mapped[str] = mapped_column(String(24), default="draft", nullable=False, index=True)  # draft / finalized
+    content_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    final_version_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    final_content_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    finalized_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    finalized_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
+class DocumentVersion(Base):
+    """文书历史版本快照（只追加，供回看与 diff）"""
+
+    __tablename__ = "document_versions"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: gen_id("dvr_"))
+    workspace_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("document_workspaces.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    content_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    note: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (UniqueConstraint("workspace_id", "version", name="uq_doc_version_ws_ver"),)
+
+
+class DocumentAnnotation(Base):
+    """文书批注（锚定版本与原文片段，可标记已解决/重开）"""
+
+    __tablename__ = "document_annotations"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: gen_id("dva_"))
+    workspace_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("document_workspaces.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    quote: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="open", nullable=False, index=True)  # open / resolved
+    author_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    resolved_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=utcnow, nullable=False
+    )
+
+
+class DocumentSuggestion(Base):
+    """AI/规则修改建议（逐条采纳/拒绝；采纳应用乐观锁并写新版本快照）"""
+
+    __tablename__ = "document_suggestions"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: gen_id("dvs_"))
+    workspace_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("document_workspaces.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    base_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    anchor_text: Mapped[str] = mapped_column(String(512), nullable=False)
+    suggestion_text: Mapped[str] = mapped_column(Text, nullable=False)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source: Mapped[str] = mapped_column(String(32), default="ai", nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(16), default="pending", nullable=False, index=True
+    )  # pending/accepted/rejected
+    decided_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
 # ================= 模型迁移说明 =================
 # 初始迁移由 alembic 生成；pgvector 类型与 INSERT ONLY 触发器在迁移中处理
 # （保证 SQLite 单测环境可降级运行）

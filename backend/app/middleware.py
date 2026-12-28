@@ -48,6 +48,9 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
         start = time.perf_counter()
         trace_id = request.headers.get("X-Trace-Id") or gen_id("trc_")
         request.state.trace_id = trace_id
+        from backend.app.observability.context import current_trace_id
+
+        current_trace_id.set(trace_id)
 
         method = request.method
         path = request.url.path
@@ -136,7 +139,8 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
                 result="success" if response.status_code < 400 else "denied",
                 detail={"status": response.status_code, "ms": round(duration_ms, 1)},
             )
-        logger.info(
+        log_fn = logger.error if response.status_code >= 500 else logger.info
+        log_fn(
             "request_done",
             trace_id=trace_id,
             method=method,

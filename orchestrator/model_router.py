@@ -321,6 +321,9 @@ class ModelRouter:
             messages.append({"role": "system", "content": system})
         messages.append({"role": "user", "content": prompt})
         self._enforce_budget()
+        from backend.app.observability.cost import enforce_cost_budget
+
+        enforce_cost_budget(settings=self.settings)
         timeout = getattr(self.settings, "llm_timeout_seconds", 60.0)
         client = MockLLMClient(cfg) if client_cls is MockLLMClient else client_cls(cfg, timeout=timeout)
 
@@ -378,7 +381,33 @@ class ModelRouter:
             else:
                 raise last_err
         self._record_usage(data, content, prompt)
-        return {"content": content, "meta": data.get("_meta", {})}
+        meta = data.get("_meta", {})
+        from backend.app.observability.cost import estimate_cost_cny, extract_usage_tokens, record_usage_safe
+
+        p_tok, c_tok, total_tok = extract_usage_tokens(data, prompt, content)
+        cost_cny = estimate_cost_cny(
+            tier=str(meta.get("tier") or cfg.tier),
+            total_tokens=total_tok,
+            mock=bool(meta.get("mock")),
+        )
+        meta["prompt_tokens"] = p_tok
+        meta["completion_tokens"] = c_tok
+        meta["total_tokens"] = total_tok
+        try:
+            record_usage_safe(
+                model=str(meta.get("model") or cfg.model),
+                tier=str(meta.get("tier") or cfg.tier),
+                prompt_tokens=p_tok,
+                completion_tokens=c_tok,
+                total_tokens=total_tok,
+                cost_cny=cost_cny,
+                latency_ms=int(meta["latency_ms"]) if meta.get("latency_ms") is not None else None,
+                fallback=bool(meta.get("fallback")),
+                mock=bool(meta.get("mock")),
+            )
+        except Exception as e:  # noqa: BLE001 用量落库异常不阻断模型返回
+            logger.warning("llm_usage_safe_record_error: %s", str(e)[:150])
+        return {"content": content, "meta": meta}
 
     def structured_complete(
         self,

@@ -108,16 +108,39 @@ def _make_agent_node(node: str):
     def _fn(state: CaseGraphState) -> dict:
         agent = get_agent(node)
         from backend.app.db.session import get_session_sync
+        from backend.app.observability.context import current_case_id
+        from backend.app.observability.tracing import start_span
 
+        case_token = current_case_id.set(state.get("case_id", ""))
         db = get_session_sync()
         try:
-            ctx = AgentContext(
-                case_id=state["case_id"],
+            with start_span(
+                f"langgraph.node.{node}",
+                {"case_id": state.get("case_id", ""), "langgraph.node": node},
                 trace_id=state.get("trace_id", ""),
-                db=db,
-            )
-            updates = agent.execute(state, ctx)
-            return updates
+            ):
+                ctx = AgentContext(
+                    case_id=state["case_id"],
+                    trace_id=state.get("trace_id", ""),
+                    db=db,
+                )
+                updates = agent.execute(state, ctx)
+                if node == "qa_gate":
+                    gate = updates.get("gate_result") or {}
+                    if gate.get("passed") is False or updates.get("gate_passed") is False:
+                        failed_codes = ",".join(gate.get("failed_gates") or [])[:120]
+                        from backend.app.notify.service import notify_case_event
+
+                        notify_case_event(
+                            state["case_id"],
+                            type="gate_failed",
+                            title="案件质量门禁未通过",
+                            body=f"未通过门禁项：{failed_codes or '见门禁报告'}，系统将重试或转人工处理。",
+                            link_url=f"/cases/{state['case_id']}",
+                            dedup_key=f"gate_failed:{state['case_id']}:{failed_codes}:{state.get('redteam_rounds', 0)}",
+                            role_fallback=["lawyer", "managing_partner", "qa"],
+                        )
+                return updates
         except DomainError as e:
             # 失败安全：禁止输出任何法律结论，降级人工
             return {
@@ -127,6 +150,7 @@ def _make_agent_node(node: str):
             }
         finally:
             db.close()
+            current_case_id.reset(case_token)
 
     return _fn
 
@@ -135,24 +159,30 @@ def _lawyer_desk_node(state: CaseGraphState) -> dict:
     """律师终审节点（human-in-the-loop）：无决定时 interrupt 等待审批"""
     agent = get_agent("lawyer_desk")
     from backend.app.db.session import get_session_sync
+    from backend.app.observability.tracing import start_span
 
     db = get_session_sync()
     try:
-        ctx = AgentContext(case_id=state["case_id"], trace_id=state.get("trace_id", ""), db=db)
-        updates = agent.execute(state, ctx)
-        # 首次执行产出审批包并 interrupt（铁律⑤：未终审不交付）
-        if (updates.get("lawyer_result") or {}).get("awaiting_review"):
-            decision = interrupt(
-                {
-                    "type": "lawyer_review",
-                    "case_id": state["case_id"],
-                    "package": updates["lawyer_result"],
-                }
-            )
-            # 恢复：注入律师决定，重跑本节点完成审批记录
-            state = {**state, "lawyer_decision": decision}
+        with start_span(
+            "langgraph.node.lawyer_desk",
+            {"case_id": state.get("case_id", ""), "langgraph.node": "lawyer_desk"},
+            trace_id=state.get("trace_id", ""),
+        ):
+            ctx = AgentContext(case_id=state["case_id"], trace_id=state.get("trace_id", ""), db=db)
             updates = agent.execute(state, ctx)
-        return updates
+            # 首次执行产出审批包并 interrupt（铁律⑤：未终审不交付）
+            if (updates.get("lawyer_result") or {}).get("awaiting_review"):
+                decision = interrupt(
+                    {
+                        "type": "lawyer_review",
+                        "case_id": state["case_id"],
+                        "package": updates["lawyer_result"],
+                    }
+                )
+                # 恢复：注入律师决定，重跑本节点完成审批记录
+                state = {**state, "lawyer_decision": decision}
+                updates = agent.execute(state, ctx)
+            return updates
     finally:
         db.close()
 

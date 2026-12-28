@@ -123,6 +123,34 @@ class Settings(BaseSettings):
     celery_task_timeout: int = 900
     celery_max_retries: int = 3
 
+    # ---- V3.0 R3-03 通知中心与可选邮件 ----
+    notify_email_enabled: bool = False
+    smtp_host: str = ""
+    smtp_port: int = 465
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    smtp_use_ssl: bool = True
+    notify_email_max_attempts: int = 3
+
+    # ---- V3.0 R3-06 OTel 与结构化日志 ----
+    otel_enabled: bool = True
+    otel_service_name: str = "zjl-law-ai"
+    otel_exporter_otlp_endpoint: str = ""  # 配置后额外导出 OTLP HTTP；默认写本地 JSONL span 文件
+    otel_trace_file: str = "logs/traces/spans.jsonl"  # 留空则不落盘 span 文件（仅内存索引）
+    log_file_enabled: bool = False  # 开启后写 log_dir/app.log（RotatingFileHandler 轮转）
+    log_dir: str = "logs"
+
+    # ---- V3.0 R3-07 成本预算与线上漂移阈值（0 表示关闭该项预算限制）----
+    llm_daily_cost_budget_cny: float = 200.0
+    llm_monthly_cost_budget_cny: float = 3000.0
+    case_cost_alert_cny: float = 50.0
+    drift_min_samples: int = 5
+    drift_gate_fail_rate_max: float = 0.30
+    drift_fallback_rate_max: float = 0.30
+    drift_human_reject_rate_max: float = 0.40
+    drift_llm_parse_error_rate_max: float = 0.05
+
     @property
     def database_url(self) -> str:
         return (

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -155,6 +155,7 @@ class ApproveRequest(BaseModel):
 def approve(
     case_id: str,
     body: ApproveRequest,
+    request: Request,
     user: User = Depends(require_perms("case:approve")),
     db: Session = Depends(get_db),
 ):
@@ -163,6 +164,19 @@ def approve(
         raise DomainError("非法终审动作", code="INVALID_ACTION")
     if body.action == "rejected" and not body.comments.strip():
         raise DomainError("驳回必须填写批注", code="COMMENTS_REQUIRED")
+
+    from backend.app.audit.service import write_audit
+
+    write_audit(
+        db,
+        trace_id=getattr(request.state, "trace_id", None),
+        actor_id=user.id,
+        action="LAWYER_APPROVED" if body.action == "approved" else "LAWYER_REJECTED",
+        resource_type="case",
+        resource_id=case_id,
+        detail={"comments": body.comments[:200], "reviewer_id": body.reviewer_id or user.id},
+    )
+    db.commit()
 
     decision = {
         "action": body.action,

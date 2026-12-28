@@ -7,6 +7,9 @@ import { Crm, Pay, Tools } from './tools'
 import { Legal } from './legal'
 import { AdminKb } from './admin-kb'
 import { DigitalStaff } from './digital-staff'
+import { Notifications } from './notifications'
+import { DocWorkbench } from './doc-workbench'
+import { OpsInsights } from './ops-insights'
 
 function Queue() {
   const [items, setItems] = useState<any[]>([])
@@ -97,6 +100,9 @@ export default function App() {
         <Route path="/legal" element={<Legal />} />
         <Route path="/admin/kb" element={<Guard><AdminKb /></Guard>} />
         <Route path="/digital-staff" element={<Guard><DigitalStaff /></Guard>} />
+        <Route path="/notifications" element={<Guard><Notifications /></Guard>} />
+        <Route path="/doc-workbench" element={<Guard><DocWorkbench /></Guard>} />
+        <Route path="/ops-insights" element={<Guard><OpsInsights /></Guard>} />
         <Route path="*" element={<Navigate to={isLoggedIn() ? '/cases' : '/login'} replace />} />
       </Routes>
     </BrowserRouter>

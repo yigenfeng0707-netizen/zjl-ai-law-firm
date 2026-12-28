@@ -12,11 +12,11 @@ import structlog
 from celery import Celery
 
 from backend.app.core.config import get_settings
-
-logger = structlog.get_logger()
-structlog.configure(processors=[structlog.processors.JSONRenderer(ensure_ascii=False)])
+from backend.app.observability.logs import configure_logging
 
 settings = get_settings()
+configure_logging(settings)
+logger = structlog.get_logger()
 
 celery_app = Celery(
     "zjl_law",
@@ -48,6 +48,16 @@ celery_app.conf.update(
     deadletter_queue="zjl.dlq",
     worker_prefetch_multiplier=1,
     worker_max_tasks_per_child=200,  # 内存泄漏保护
+    beat_schedule={
+        "r3-notification-email-retry": {
+            "task": "worker.tasks.dispatch_notification_emails",
+            "schedule": 60.0,
+        },
+        "r3-periodic-budget-drift-check": {
+            "task": "worker.tasks.periodic_ops_checks",
+            "schedule": 300.0,
+        },
+    },
 )
 
 

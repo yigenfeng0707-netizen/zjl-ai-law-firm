@@ -69,6 +69,30 @@ class BaseAgent:
     # ---- 统一执行入口 ----
 
     def execute(self, state: dict, ctx: AgentContext) -> dict:
+        """统一入口：注入 OTel span 与上下文 trace_id/case_id（OBS-01）"""
+        from backend.app.observability.context import current_case_id, current_trace_id
+        from backend.app.observability.tracing import start_span
+
+        tok_c = current_case_id.set(ctx.case_id)
+        tok_t = current_trace_id.set(ctx.trace_id or "")
+        try:
+            with start_span(
+                "agent.execute",
+                {"agent.name": self.name, "case_id": ctx.case_id},
+                trace_id=ctx.trace_id,
+            ) as sp:
+                try:
+                    result = self._execute_inner(state, ctx)
+                    sp.set_attribute("agent.outcome", "success")
+                    return result
+                except Exception as exc:
+                    sp.set_attribute("agent.outcome", "failed")
+                    raise exc
+        finally:
+            current_case_id.reset(tok_c)
+            current_trace_id.reset(tok_t)
+
+    def _execute_inner(self, state: dict, ctx: AgentContext) -> dict:
         """幂等 + 超时 + 重试 + 熔断 + 审计的统一包装（禁止绕过）"""
         get_breaker(self.name).check(self.name)
 
@@ -175,7 +199,10 @@ class BaseAgent:
                 _LLM_META.role_prompt_id = None
                 _LLM_META.role_prompt_version = None
 
-        t = threading.Thread(target=target, daemon=True)
+        import contextvars
+
+        ctx_snapshot = contextvars.copy_context()
+        t = threading.Thread(target=lambda: ctx_snapshot.run(target), daemon=True)
         t.start()
         t.join(self.timeout_seconds)
         if t.is_alive():
@@ -241,13 +268,22 @@ class BaseAgent:
         role_prompt = getattr(_LLM_META, "role_prompt", None)
         system_parts = [part for part in (system, role_prompt, SECURITY_SYSTEM_PROMPT) if part]
         guarded_system = "\n\n".join(system_parts)
-        resp = get_model_router().complete(
-            prompt,
-            complexity=Complexity(self.complexity),
-            sensitivity=Sensitivity(self.sensitivity),
-            system=guarded_system,
-        )
-        resp_meta = resp.get("meta") or {}
+        from backend.app.observability.tracing import start_span
+
+        with start_span(
+            "llm.complete",
+            {"agent.name": self.name, "tier": self.complexity, "sensitivity": self.sensitivity},
+        ) as sp:
+            resp = get_model_router().complete(
+                prompt,
+                complexity=Complexity(self.complexity),
+                sensitivity=Sensitivity(self.sensitivity),
+                system=guarded_system,
+            )
+            resp_meta = resp.get("meta") or {}
+            sp.set_attribute("llm.model", str(resp_meta.get("model") or ""))
+            sp.set_attribute("llm.fallback", bool(resp_meta.get("fallback")))
+            sp.set_attribute("llm.mock", bool(resp_meta.get("mock")))
         call_meta = {
             "prompt_id": prompt_meta.prompt_id if prompt_meta else None,
             "prompt_version": prompt_meta.version if prompt_meta else None,
@@ -256,6 +292,9 @@ class BaseAgent:
             "model": resp_meta.get("model"),
             "tier": resp_meta.get("tier"),
             "latency_ms": resp_meta.get("latency_ms"),
+            "prompt_tokens": resp_meta.get("prompt_tokens"),
+            "completion_tokens": resp_meta.get("completion_tokens"),
+            "total_tokens": resp_meta.get("total_tokens"),
             "fallback": bool(resp_meta.get("fallback")),
             "mock": bool(resp_meta.get("mock")),
             "prompt_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest()[:32],
@@ -282,6 +321,9 @@ class BaseAgent:
         try:
             return self._extract_json(content)
         except ValueError:
+            from backend.app.observability.cost import mark_last_usage_parse_error
+
+            mark_last_usage_parse_error()
             resp = self.llm_complete(
                 prompt + "\n\n注意：上一次输出不是合法 JSON。请严格只输出一个 JSON 对象。",
                 system="严格输出 JSON 对象，不得包含任何其他文本。",

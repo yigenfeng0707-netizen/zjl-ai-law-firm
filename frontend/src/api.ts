@@ -90,3 +90,24 @@ export const api = {
   post: <T = any>(path: string, data?: any) => req<T>('POST', path, data),
   put: <T = any>(path: string, data?: any) => req<T>('PUT', path, data),
 }
+
+// 带 Cookie 鉴权的文件下载（导出终审文书等）
+export async function downloadFile(path: string, fallbackName = 'export.txt'): Promise<void> {
+  const resp = await fetch(BASE + path, { method: 'GET', credentials: 'include' })
+  if (!resp.ok) {
+    const b = await resp.json().catch(() => ({} as any))
+    throw new ApiError(resp.status, (b as any)?.message || '下载失败', (b as any)?.code)
+  }
+  const blob = await resp.blob()
+  const cd = resp.headers.get('Content-Disposition') || ''
+  const m = cd.match(/filename\*=UTF-8''([^;]+)/)
+  const filename = m ? decodeURIComponent(m[1]) : fallbackName
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  URL.revokeObjectURL(url)
+}

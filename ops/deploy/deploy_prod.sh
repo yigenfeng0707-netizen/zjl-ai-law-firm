@@ -84,8 +84,8 @@ else
   ssh_prod "cd '$DIR' && docker compose -f docker-compose.prod.yml run --rm --no-deps api alembic upgrade head"
 fi
 
-echo "[7/8] 重启 api / worker 并等待健康"
-ssh_prod "cd '$DIR' && docker compose -f docker-compose.prod.yml up -d api worker
+echo "[7/8] 重启 api / worker / beat 并等待健康"
+ssh_prod "cd '$DIR' && docker compose -f docker-compose.prod.yml up -d api worker beat
 for i in \$(seq 1 24); do
   a=\$(docker inspect -f '{{.State.Health.Status}}' zjl-api 2>/dev/null || echo none)
   w=\$(docker inspect -f '{{.State.Health.Status}}' zjl-worker 2>/dev/null || echo none)

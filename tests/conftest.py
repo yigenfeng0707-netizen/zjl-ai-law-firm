@@ -9,6 +9,7 @@ os.environ.setdefault("TEST_DATABASE_URL", "sqlite:///./test.db")
 os.environ.setdefault("TEST_USE_FAKE_REDIS", "1")
 os.environ.setdefault("SECRET_KEY", "unit-test-secret-key-32-chars-minimum!!")
 os.environ.setdefault("FIELD_ENC_KEY", "")
+os.environ.setdefault("LOG_FILE_ENABLED", "0")
 
 import pytest  # noqa: E402
 from sqlalchemy import create_engine  # noqa: E402
@@ -62,12 +63,36 @@ def _clean_users(db):
         CaseDocument,
         CaseMember,
         Client,
+        DocumentAnnotation,
+        DocumentSuggestion,
+        DocumentVersion,
+        DocumentWorkspace,
         KbChunk,
+        LlmUsageRecord,
+        Notification,
+        NotificationEmailDelivery,
+        OpsAlertEvent,
         User,
         UserRole,
     )
 
-    for model in (AgentRun, CaseDocument, CaseMember, Case, Client, UserRole, User):
+    for model in (
+        DocumentAnnotation,
+        DocumentSuggestion,
+        DocumentVersion,
+        DocumentWorkspace,
+        NotificationEmailDelivery,
+        Notification,
+        LlmUsageRecord,
+        OpsAlertEvent,
+        AgentRun,
+        CaseDocument,
+        CaseMember,
+        Case,
+        Client,
+        UserRole,
+        User,
+    ):
         db.query(model).delete()
     # PG 审计表为只追加（数据库触发器禁删）、知识库为持久种子数据，均跳过清理；仅 SQLite 测试库可清
     if db.get_bind().dialect.name != "postgresql":

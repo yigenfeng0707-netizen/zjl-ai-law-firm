@@ -17,15 +17,30 @@ export function Header() {
   const nav = useNavigate()
   const [canKb, setCanKb] = useState(false)
   const [canDigital, setCanDigital] = useState(false)
+  const [canOps, setCanOps] = useState(false)
+  const [unread, setUnread] = useState(0)
   useEffect(() => {
-    if (!isLoggedIn()) { setCanKb(false); setCanDigital(false); return }
+    if (!isLoggedIn()) { setCanKb(false); setCanDigital(false); setCanOps(false); return }
     api.get<{ roles?: string[] }>('/auth/me')
       .then(m => {
         const roles = m.roles || []
         setCanKb(roles.some(r => ['admin', 'super_admin', 'managing_partner'].includes(r)))
         setCanDigital(roles.some(r => ['admin', 'super_admin', 'managing_partner', 'lawyer', 'paralegal'].includes(r)))
+        setCanOps(roles.some(r => ['admin', 'super_admin', 'managing_partner', 'finance', 'qa', 'compliance'].includes(r)))
       })
-      .catch(() => { setCanKb(false); setCanDigital(false) })
+      .catch(() => { setCanKb(false); setCanDigital(false); setCanOps(false) })
+  }, [])
+  useEffect(() => {
+    if (!isLoggedIn()) return
+    let alive = true
+    const tick = () => {
+      api.get<{ unread_count: number }>('/notifications/unread-count')
+        .then(d => { if (alive) setUnread(d.unread_count) })
+        .catch(() => {})
+    }
+    tick()
+    const t = setInterval(tick, 30000)
+    return () => { alive = false; clearInterval(t) }
   }, [])
   return (
     <header className="topbar">
@@ -41,6 +56,10 @@ export function Header() {
         <Link to="/legal">协议与隐私</Link>
         {canDigital && <Link to="/digital-staff">AI 律师助理</Link>}
         {canKb && <Link to="/admin/kb">知识运营</Link>}
+        <Link to="/notifications">
+          通知中心{unread > 0 && <span className="badge" style={{ background: '#dc2626', marginLeft: 4 }}>{unread > 99 ? '99+' : unread}</span>}
+        </Link>
+        {canOps && <Link to="/ops-insights">成本与链路</Link>}
       </nav>
       <button
         className="link"
