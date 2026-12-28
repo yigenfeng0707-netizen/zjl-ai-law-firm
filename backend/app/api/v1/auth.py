@@ -8,15 +8,17 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from backend.app.api.v1.deps import get_current_user
 from backend.app.audit.service import write_audit
 from backend.app.core.utils import AuthError, DomainError
-from backend.app.crypto.service import encrypt_field, mask_name
+from backend.app.crypto.service import decrypt_field, encrypt_field, mask_name
 from backend.app.db.session import get_db
 from backend.app.models import Role, User, UserRole
 from backend.app.rbac.permissions import RoleEnum
 from backend.app.schemas import (
     LoginRequest,
     LogoutRequest,
+    MfaCodeRequest,
     RefreshRequest,
     RegisterRequest,
     TokenResponse,
@@ -37,6 +39,14 @@ from backend.app.security.login_service import (
     record_login_fail,
     record_login_success,
     verify_password,
+)
+from backend.app.security.mfa_service import (
+    build_otpauth_uri,
+    consume_recovery_code,
+    generate_recovery_codes,
+    generate_secret,
+    hash_recovery_codes,
+    verify_totp,
 )
 from backend.app.security.request_guard import issue_csrf_token
 
@@ -130,6 +140,47 @@ def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
         )
         raise AuthError("用户名或密码错误")
 
+    # ---- MFA 二次验证（V3.0 R2-04）：开启后密码正确仍需 TOTP 或一次性恢复码 ----
+    used_recovery = False
+    if user.mfa_enabled:
+        mfa_code = (body.mfa_code or "").strip()
+        if not mfa_code:
+            write_audit(
+                db,
+                trace_id=request.state.trace_id,
+                actor_id=user.id,
+                action="LOGIN_MFA_REQUIRED",
+                resource_type="user",
+                resource_id=user.id,
+                ip=request.client.host if request.client else None,
+                result="denied",
+                detail={"username": body.username},
+            )
+            db.commit()
+            raise AuthError("需要输入身份验证器动态码", code="MFA_REQUIRED")
+        secret = decrypt_field(user.mfa_secret_encrypted or "")
+        ok_mfa = verify_totp(secret, mfa_code)
+        if not ok_mfa:
+            remaining = consume_recovery_code(user.mfa_recovery_hashes, mfa_code)
+            if remaining is not None:
+                user.mfa_recovery_hashes = remaining
+                ok_mfa = True
+                used_recovery = True
+        if not ok_mfa:
+            write_audit(
+                db,
+                trace_id=request.state.trace_id,
+                actor_id=user.id,
+                action="LOGIN_MFA_FAILED",
+                resource_type="user",
+                resource_id=user.id,
+                ip=request.client.host if request.client else None,
+                result="denied",
+                detail={"username": body.username},
+            )
+            db.commit()
+            raise AuthError("动态验证码错误或已失效", code="MFA_INVALID")
+
     record_login_success(body.username)
     user.last_login_at = None
     from backend.app.core.utils import utcnow
@@ -147,8 +198,124 @@ def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
         resource_type="user",
         resource_id=user.id,
         ip=request.client.host if request.client else None,
+        detail={"mfa": bool(user.mfa_enabled), "recovery_code_used": used_recovery},
     )
     return TokenResponse(access_token=access, refresh_token=refresh, csrf_token=issue_csrf_token(user.id))
+
+
+@router.post("/mfa/setup", summary="初始化 TOTP MFA（返回密钥与 otpauth URI）")
+def mfa_setup(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    if user.mfa_enabled:
+        raise DomainError("MFA 已启用，如需重置请先关闭", code="MFA_ALREADY_ENABLED")
+    secret = generate_secret()
+    user.mfa_secret_encrypted = encrypt_field(secret)
+    user.mfa_recovery_hashes = None
+    write_audit(
+        db,
+        trace_id=request.state.trace_id,
+        actor_id=user.id,
+        action="MFA_SETUP_STARTED",
+        resource_type="user",
+        resource_id=user.id,
+        ip=request.client.host if request.client else None,
+        detail={"username": user.username},
+    )
+    db.commit()
+    return {
+        "secret": secret,
+        "otpauth_uri": build_otpauth_uri(secret, user.username),
+        "message": "请用身份验证器扫描/录入密钥，然后调用 /auth/mfa/enable 提交 6 位动态码完成启用",
+    }
+
+
+@router.post("/mfa/enable", summary="验证动态码并启用 MFA（返回一次性恢复码）")
+def mfa_enable(
+    body: MfaCodeRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    if user.mfa_enabled:
+        raise DomainError("MFA 已启用", code="MFA_ALREADY_ENABLED")
+    secret = decrypt_field(user.mfa_secret_encrypted or "")
+    if not secret:
+        raise DomainError("请先调用 /auth/mfa/setup 初始化 MFA", code="MFA_NOT_INITIALIZED")
+    if not verify_totp(secret, body.code):
+        write_audit(
+            db,
+            trace_id=request.state.trace_id,
+            actor_id=user.id,
+            action="MFA_ENABLE_FAILED",
+            resource_type="user",
+            resource_id=user.id,
+            result="denied",
+            detail={"username": user.username},
+        )
+        db.commit()
+        raise DomainError("动态验证码错误或已失效", code="MFA_INVALID")
+    recovery_codes = generate_recovery_codes()
+    user.mfa_enabled = True
+    user.mfa_recovery_hashes = hash_recovery_codes(recovery_codes)
+    write_audit(
+        db,
+        trace_id=request.state.trace_id,
+        actor_id=user.id,
+        action="MFA_ENABLED",
+        resource_type="user",
+        resource_id=user.id,
+        ip=request.client.host if request.client else None,
+        detail={"username": user.username, "recovery_code_count": len(recovery_codes)},
+    )
+    db.commit()
+    return {"enabled": True, "recovery_codes": recovery_codes, "message": "MFA 已启用，请妥善保存一次性恢复码"}
+
+
+@router.post("/mfa/disable", summary="关闭 MFA（需动态码或恢复码，写审计）")
+def mfa_disable(
+    body: MfaCodeRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    if not user.mfa_enabled:
+        raise DomainError("MFA 未启用", code="MFA_NOT_ENABLED")
+    secret = decrypt_field(user.mfa_secret_encrypted or "")
+    ok = verify_totp(secret, body.code)
+    method = "totp"
+    if not ok:
+        remaining = consume_recovery_code(user.mfa_recovery_hashes, body.code)
+        if remaining is not None:
+            user.mfa_recovery_hashes = remaining
+            ok = True
+            method = "recovery_code"
+    if not ok:
+        write_audit(
+            db,
+            trace_id=request.state.trace_id,
+            actor_id=user.id,
+            action="MFA_DISABLE_FAILED",
+            resource_type="user",
+            resource_id=user.id,
+            result="denied",
+            detail={"username": user.username},
+        )
+        db.commit()
+        raise DomainError("动态验证码错误或已失效", code="MFA_INVALID")
+    user.mfa_enabled = False
+    user.mfa_secret_encrypted = None
+    user.mfa_recovery_hashes = None
+    write_audit(
+        db,
+        trace_id=request.state.trace_id,
+        actor_id=user.id,
+        action="MFA_DISABLED",
+        resource_type="user",
+        resource_id=user.id,
+        ip=request.client.host if request.client else None,
+        detail={"username": user.username, "method": method},
+    )
+    db.commit()
+    return {"enabled": False, "message": "MFA 已关闭"}
 
 
 @router.post("/refresh", response_model=TokenResponse, summary="刷新令牌")
@@ -222,4 +389,5 @@ def me(request: Request, db: Session = Depends(get_db)):
         "roles": roles,
         "is_active": user.is_active,
         "review_status": user.review_status,
+        "mfa_enabled": user.mfa_enabled,
     }

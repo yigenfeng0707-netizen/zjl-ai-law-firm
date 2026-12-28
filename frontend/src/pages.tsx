@@ -47,6 +47,8 @@ export function Login() {
   const [password, setPassword] = useState('')
   const [email, setEmail] = useState('')
   const [licenseNo, setLicenseNo] = useState('')
+  const [mfaCode, setMfaCode] = useState('')
+  const [needMfa, setNeedMfa] = useState(false)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   const nav = useNavigate()
@@ -65,7 +67,9 @@ export function Login() {
     setBusy(true)
     try {
       if (mode === 'login') {
-        const b = await api.post('/auth/login', { username, password })
+        const payload: any = { username, password }
+        if (needMfa && mfaCode.trim()) payload.mfa_code = mfaCode.trim()
+        const b = await api.post('/auth/login', payload)
         saveAuth(b)
       } else {
         if (!/^\S+@\S+\.\S+$/.test(email)) { setErr('请输入正确的邮箱地址'); return }
@@ -77,7 +81,12 @@ export function Login() {
         saveAuth(b)
       }
     } catch (e: any) {
-      setErr(e.message)
+      if (e.code === 'MFA_REQUIRED' || e.code === 'MFA_INVALID') {
+        setNeedMfa(true)
+        setErr(e.code === 'MFA_REQUIRED' ? '该账号已开启 MFA，请输入身份验证器动态码或恢复码' : '动态验证码错误或已失效，请重试')
+      } else {
+        setErr(e.message)
+      }
     } finally {
       setBusy(false)
     }
@@ -91,6 +100,14 @@ export function Login() {
             <h2>律师工作台登录</h2>
             <input placeholder="用户名 / 邮箱" value={username} onChange={e => setUsername(e.target.value)} />
             <input placeholder="密码" type="password" value={password} onChange={e => setPassword(e.target.value)} />
+            {needMfa && (
+              <input
+                placeholder="6 位动态码 / 一次性恢复码"
+                value={mfaCode}
+                onChange={e => setMfaCode(e.target.value)}
+                autoComplete="one-time-code"
+              />
+            )}
             {err && <p className="error">{err}</p>}
             <button type="submit" disabled={busy}>登录</button>
             <p className="hint">

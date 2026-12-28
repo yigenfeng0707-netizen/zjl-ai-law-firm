@@ -151,6 +151,10 @@ class User(TimestampMixin, Base):
     license_no_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     # 律师注册复核状态（仅律师角色）：pending 待主任复核 / approved 已通过 / rejected 已驳回；非律师为 NULL
     review_status: Mapped[str | None] = mapped_column(String(16), nullable=True, index=True)
+    # TOTP MFA（V3.0 R2-04 / SPEC SEC-01）：密钥与恢复码哈希均不落明文
+    mfa_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    mfa_secret_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    mfa_recovery_hashes: Mapped[str | None] = mapped_column(Text, nullable=True)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     roles: Mapped[list[Role]] = relationship("Role", secondary="user_roles", back_populates="users")

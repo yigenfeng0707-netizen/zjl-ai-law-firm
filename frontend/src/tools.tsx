@@ -216,7 +216,7 @@ export function Pay() {
 /* ================= 工具箱：OCR + 电子签章 ================= */
 
 export function Tools() {
-  const [tab, setTab] = useState<'ocr' | 'seal'>('ocr')
+  const [tab, setTab] = useState<'ocr' | 'seal' | 'mfa'>('ocr')
   return (
     <div>
       <Header />
@@ -225,9 +225,80 @@ export function Tools() {
       <div className="row" style={{ gap: 12, marginBottom: 16 }}>
         <button className={tab === 'ocr' ? 'link active' : 'link'} onClick={() => setTab('ocr')}>OCR 识别</button>
         <button className={tab === 'seal' ? 'link active' : 'link'} onClick={() => setTab('seal')}>演示签章</button>
+        <button className={tab === 'mfa' ? 'link active' : 'link'} onClick={() => setTab('mfa')}>账号安全（MFA）</button>
       </div>
-      {tab === 'ocr' ? <Ocr /> : <Seal />}
+      {tab === 'ocr' ? <Ocr /> : tab === 'seal' ? <Seal /> : <MfaPanel />}
       </div>
+    </div>
+  )
+}
+
+function MfaPanel() {
+  const [enabled, setEnabled] = useState(false)
+  const [setup, setSetup] = useState<any>(null)
+  const [code, setCode] = useState('')
+  const [recoveryCodes, setRecoveryCodes] = useState<string[]>([])
+  const [msg, setMsg] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const load = () => {
+    api.get<{ mfa_enabled?: boolean }>('/auth/me').then(m => setEnabled(!!m.mfa_enabled)).catch(() => {})
+  }
+  useEffect(load, [])
+
+  const startSetup = async () => {
+    setMsg(''); setSetup(null); setRecoveryCodes([])
+    try { setSetup(await api.post('/auth/mfa/setup', {})) } catch (e: any) { setMsg(e.message) }
+  }
+
+  const enable = async () => {
+    if (!code.trim()) { setMsg('请输入 6 位动态码'); return }
+    setBusy(true); setMsg('')
+    try {
+      const r = await api.post<any>('/auth/mfa/enable', { code: code.trim() })
+      setRecoveryCodes(r.recovery_codes || []); setEnabled(true); setSetup(null); setCode('')
+      setMsg('MFA 已启用，请立即保存下方一次性恢复码（仅展示一次）')
+    } catch (e: any) { setMsg(e.message) }
+    setBusy(false)
+  }
+
+  const disable = async () => {
+    if (!code.trim()) { setMsg('请输入动态码或恢复码'); return }
+    setBusy(true); setMsg('')
+    try {
+      await api.post('/auth/mfa/disable', { code: code.trim() })
+      setEnabled(false); setRecoveryCodes([]); setCode(''); setMsg('MFA 已关闭')
+    } catch (e: any) { setMsg(e.message) }
+    setBusy(false)
+  }
+
+  return (
+    <div className="card" style={{ display: 'grid', gap: 10, maxWidth: 640 }}>
+      <h3>TOTP 多因素认证：{enabled ? '已启用' : '未启用'}</h3>
+      {!enabled && !setup && <button onClick={startSetup}>开始设置 MFA</button>}
+      {setup && (
+        <>
+          <p className="hint">在身份验证器（如 Microsoft Authenticator / Google Authenticator）中添加以下密钥：</p>
+          <pre style={{ whiteSpace: 'pre-wrap' }}>{setup.secret}</pre>
+          <p className="hint">或使用 URI：<code>{setup.otpauth_uri}</code></p>
+          <input placeholder="输入 6 位动态码完成启用" value={code} onChange={e => setCode(e.target.value)} autoComplete="one-time-code" />
+          <button onClick={enable} disabled={busy}>启用 MFA</button>
+        </>
+      )}
+      {enabled && (
+        <>
+          <input placeholder="关闭 MFA：输入动态码或恢复码" value={code} onChange={e => setCode(e.target.value)} />
+          <button onClick={disable} disabled={busy}>关闭 MFA</button>
+        </>
+      )}
+      {msg && <p className="hint">{msg}</p>}
+      {recoveryCodes.length > 0 && (
+        <div className="card">
+          <h4>一次性恢复码</h4>
+          <pre style={{ whiteSpace: 'pre-wrap' }}>{recoveryCodes.join('\n')}</pre>
+        </div>
+      )}
+      <p className="hint">开启 MFA 后，登录时除密码外还需输入 6 位动态码或一次性恢复码；关键操作均写入审计日志。</p>
     </div>
   )
 }

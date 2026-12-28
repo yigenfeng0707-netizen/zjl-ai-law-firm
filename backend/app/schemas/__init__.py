@@ -22,6 +22,11 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     username: str
     password: str
+    mfa_code: str | None = Field(None, max_length=32, description="已开启 MFA 时必填：TOTP 动态码或一次性恢复码")
+
+
+class MfaCodeRequest(BaseModel):
+    code: str = Field(min_length=6, max_length=32, description="TOTP 动态码或恢复码")
 
 
 class TokenResponse(BaseModel):

@@ -35,5 +35,5 @@ class PermissionDeniedError(DomainError):
 
 
 class AuthError(DomainError):
-    def __init__(self, message: str = "认证失败"):
-        super().__init__(message, code="AUTH_ERROR")
+    def __init__(self, message: str = "认证失败", code: str = "AUTH_ERROR"):
+        super().__init__(message, code=code)
