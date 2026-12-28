@@ -146,3 +146,59 @@ def mock_pay(order_no: str, amount: float) -> dict:
         "total_amount": f"{amount:.2f}",
         "mock_token": _mock_token(),
     }
+
+
+def refund(order_no: str, trade_no: str, amount, refund_no: str, reason: str = "") -> dict:
+    """发起退款（mock 直接成功；真实模式调用 alipay.trade.refund 并校验响应码）。"""
+    mode = alipay_mode()
+    if mode == "mock":
+        return {
+            "mode": "mock",
+            "refund_no": refund_no,
+            "status": "refunded",
+            "refund_amount": f"{amount:.2f}",
+            "out_trade_no": order_no,
+            "trade_no": trade_no,
+            "mock_token": _mock_token(),
+        }
+
+    import httpx
+
+    s = _settings()
+    gateway = (
+        "https://openapi-sandbox.dl.alipaydev.com/gateway.do"
+        if mode == "sandbox"
+        else "https://openapi.alipay.com/gateway.do"
+    )
+    biz = json.dumps(
+        {
+            "out_trade_no": order_no,
+            "trade_no": trade_no,
+            "refund_amount": f"{amount:.2f}",
+            "out_request_no": refund_no,
+            "refund_reason": reason or "用户申请退款",
+        },
+        ensure_ascii=False,
+    )
+    params = _sign_params(
+        {
+            "app_id": s.alipay_app_id,
+            "method": "alipay.trade.refund",
+            "format": "JSON",
+            "charset": "utf-8",
+            "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "version": "1.0",
+            "biz_content": biz,
+        },
+        s.alipay_app_private_key,
+    )
+    try:
+        resp = httpx.post(gateway, data=params, timeout=20)
+        resp.raise_for_status()
+        body = resp.json()
+    except Exception as e:  # noqa: BLE001
+        raise AlipayError(f"支付宝退款请求失败: {type(e).__name__}") from e
+    result = body.get("alipay_trade_refund_response", {})
+    if result.get("code") != "10000":
+        raise AlipayError(f"支付宝退款失败: {result.get('sub_msg') or result.get('msg') or 'unknown'}")
+    return {"mode": mode, "refund_no": refund_no, "status": "refunded", "raw": result}

@@ -11,8 +11,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.app.api.v1.deps import require_perms
+from backend.app.audit.service import write_audit
 from backend.app.core.config import get_settings
-from backend.app.core.utils import DomainError, gen_id
+from backend.app.core.utils import DomainError, gen_id, utcnow
 from backend.app.db.session import get_db
 from backend.app.models import PaymentOrder, User
 from backend.app.payment import alipay
@@ -26,6 +27,13 @@ class OrderCreate(BaseModel):
     amount: Decimal = Field(gt=0, le=Decimal("10000000"), decimal_places=2, max_digits=12)
     case_id: str | None = None
     client_id: str | None = None
+    invoice_title: str | None = Field(None, max_length=255)
+    invoice_tax_no: str | None = Field(None, max_length=64)
+
+
+class RefundRequest(BaseModel):
+    amount: Decimal | None = Field(None, gt=0, le=Decimal("10000000"), decimal_places=2, max_digits=12)
+    reason: str | None = Field(None, max_length=255)
 
 
 @router.post("/payment/orders", summary="创建支付订单")
@@ -41,6 +49,8 @@ def create_order(
         subject=body.subject,
         amount=body.amount,
         status="pending",
+        invoice_title=body.invoice_title,
+        invoice_tax_no=body.invoice_tax_no,
         created_by=user.id,
     )
     db.add(order)
@@ -81,6 +91,13 @@ def list_orders(
                 "case_id": o.case_id,
                 "client_id": o.client_id,
                 "paid_at": o.paid_at.isoformat() if o.paid_at else None,
+                "refund_no": o.refund_no,
+                "refund_amount": f"{o.refund_amount:.2f}" if o.refund_amount is not None else None,
+                "refund_reason": o.refund_reason,
+                "refunded_at": o.refunded_at.isoformat() if o.refunded_at else None,
+                "closed_at": o.closed_at.isoformat() if o.closed_at else None,
+                "invoice_title": o.invoice_title,
+                "invoice_tax_no": o.invoice_tax_no,
                 "created_at": o.created_at.isoformat() if o.created_at else None,
             }
             for o in rows
@@ -98,6 +115,117 @@ def mock_pay(order_no: str, user: User = Depends(require_perms("payment:write"))
     notify = alipay.mock_pay(order.order_no, float(order.amount))
     # 走与真实回调完全相同的验签+入账路径
     return _apply_notify(db, notify)
+
+
+@router.post("/payment/orders/{order_no}/close", summary="关闭待支付订单")
+def close_order(
+    order_no: str,
+    request: Request,
+    user: User = Depends(require_perms("payment:write")),
+    db: Session = Depends(get_db),
+):
+    order = db.execute(select(PaymentOrder).where(PaymentOrder.order_no == order_no)).scalar_one_or_none()
+    if not order:
+        raise DomainError("订单不存在", code="PAYMENT_ORDER_NOT_FOUND")
+    if order.status != "pending":
+        raise DomainError("仅待支付订单可关单", code="PAYMENT_STATUS_INVALID")
+    order.status = "closed"
+    order.closed_at = utcnow()
+    write_audit(
+        db,
+        trace_id=request.state.trace_id,
+        actor_id=user.id,
+        action="PAYMENT_ORDER_CLOSED",
+        resource_type="payment_order",
+        resource_id=order.id,
+        detail={"order_no": order.order_no},
+    )
+    db.commit()
+    return {"order_no": order.order_no, "status": order.status, "closed_at": order.closed_at.isoformat()}
+
+
+@router.post("/payment/orders/{order_no}/refund", summary="订单退款（原路退回；mock/沙箱/正式模式）")
+def refund_order(
+    order_no: str,
+    body: RefundRequest,
+    request: Request,
+    user: User = Depends(require_perms("payment:write")),
+    db: Session = Depends(get_db),
+):
+    order = db.execute(select(PaymentOrder).where(PaymentOrder.order_no == order_no)).scalar_one_or_none()
+    if not order:
+        raise DomainError("订单不存在", code="PAYMENT_ORDER_NOT_FOUND")
+    if order.status != "paid":
+        raise DomainError("仅已支付订单可退款", code="PAYMENT_STATUS_INVALID")
+    if body.amount is not None and body.amount != order.amount:
+        raise DomainError("当前仅支持全额退款", code="REFUND_AMOUNT_INVALID")
+    refund_no = f"ZJL-RFD-{datetime.now().strftime('%Y%m%d')}-{gen_id()[-8:].upper()}"
+    try:
+        alipay.refund(order.order_no, order.trade_no or "", order.amount, refund_no, body.reason or "")
+    except alipay.AlipayError as e:
+        raise DomainError(f"退款失败: {e}", code="REFUND_FAILED") from e
+    order.status = "refunded"
+    order.refund_no = refund_no
+    order.refund_amount = order.amount
+    order.refund_reason = body.reason
+    order.refunded_at = utcnow()
+    write_audit(
+        db,
+        trace_id=getattr(request.state, "trace_id", None),
+        actor_id=user.id,
+        action="PAYMENT_ORDER_REFUNDED",
+        resource_type="payment_order",
+        resource_id=order.id,
+        detail={"order_no": order.order_no, "refund_no": refund_no, "amount": f"{order.amount:.2f}"},
+    )
+    db.commit()
+    return {
+        "order_no": order.order_no,
+        "status": order.status,
+        "refund_no": order.refund_no,
+        "refund_amount": f"{order.refund_amount:.2f}",
+        "refunded_at": order.refunded_at.isoformat(),
+    }
+
+
+@router.get("/payment/reconcile", summary="支付日终对账（按日期汇总与异常检查）")
+def reconcile(
+    date: str,
+    user: User = Depends(require_perms("payment:read")),
+    db: Session = Depends(get_db),
+):
+    try:
+        target = datetime.strptime(date, "%Y-%m-%d").date()
+    except ValueError as e:
+        raise DomainError("日期格式应为 YYYY-MM-DD", code="DATE_INVALID") from e
+    rows = db.execute(select(PaymentOrder)).scalars().all()
+    day_rows = [o for o in rows if ((o.paid_at or o.created_at) and (o.paid_at or o.created_at).date() == target)]
+    paid = [o for o in day_rows if o.status in ("paid", "refunded")]
+    refunded = [o for o in day_rows if o.status == "refunded"]
+    pending = [o for o in day_rows if o.status == "pending"]
+    closed = [o for o in day_rows if o.status == "closed"]
+    paid_amount = sum((o.amount for o in paid), Decimal("0.00"))
+    refunded_amount = sum((o.refund_amount or Decimal("0.00") for o in refunded), Decimal("0.00"))
+    anomalies: list[str] = []
+    for o in day_rows:
+        if o.status in ("paid", "refunded") and not o.trade_no:
+            anomalies.append(f"{o.order_no}: 已支付但缺少支付宝交易号")
+        if o.status == "refunded" and not (o.refund_no and o.refund_amount is not None and o.refunded_at):
+            anomalies.append(f"{o.order_no}: 退款记录字段不完整")
+        if o.refund_amount is not None and o.refund_amount <= 0:
+            anomalies.append(f"{o.order_no}: 退款金额异常")
+    return {
+        "date": target.isoformat(),
+        "order_count": len(day_rows),
+        "paid_count": len(paid),
+        "paid_amount": f"{paid_amount:.2f}",
+        "refunded_count": len(refunded),
+        "refunded_amount": f"{refunded_amount:.2f}",
+        "pending_count": len(pending),
+        "closed_count": len(closed),
+        "anomalies": anomalies,
+        "matched": len(anomalies) == 0,
+    }
 
 
 @router.post("/payment/notify", summary="支付宝异步通知（强制验签）")

@@ -62,7 +62,7 @@
 
 **目标**：拿到真实质量数据；补齐 MFA/Cookie/审计锚定/PIPIA 等推广合规硬门槛；对涉密模型与 CA 签章做决策并落地可行部分。
 
-> **2026-12-28 进展**：R2-04 TOTP MFA 已完成代码与单测（迁移 `0006_user_mfa`；`/auth/mfa/setup|enable|disable`；登录二次验证支持 6 位动态码/一次性恢复码；密钥字段加密、恢复码 HMAC 摘要存储；启用/关闭/失败均写审计；前端登录支持 MFA 提示与工具箱 MFA 设置面板）；R2-05 Cookie 会话已完成：access/refresh 改 httpOnly Cookie（生产 Secure），新增同源 CSRF 双提交校验（Cookie 认证写请求强制），前端移除 localStorage 令牌并支持 Cookie 刷新/登出；R2-06 已完成代码部分：`backend/app/audit/anchor.py` 每日根锚定（全链校验/签名/异地目录复制/离线验签/联库回查）、`verify_chain` 改为全量扫描、`ops/monitor/anchor_audit.sh` 与生产 compose 锚定目录挂载（外部 WORM 凭据与 cron 上线待部署）；R2-07 已完成 `docs/compliance/PIPIA.md` 初评报告（待法务签字与生产演练）；全量单测 **206 passed**。管理员开启率/生产推广待部署后执行。
+> **2026-12-28 进展**：R2-04 TOTP MFA 已完成代码与单测（迁移 `0006_user_mfa`；`/auth/mfa/setup|enable|disable`；登录二次验证支持 6 位动态码/一次性恢复码；密钥字段加密、恢复码 HMAC 摘要存储；启用/关闭/失败均写审计；前端登录支持 MFA 提示与工具箱 MFA 设置面板）；R2-05 Cookie 会话已完成：access/refresh 改 httpOnly Cookie（生产 Secure），新增同源 CSRF 双提交校验（Cookie 认证写请求强制），前端移除 localStorage 令牌并支持 Cookie 刷新/登出；R2-06 已完成代码部分：`backend/app/audit/anchor.py` 每日根锚定（全链校验/签名/异地目录复制/离线验签/联库回查）、`verify_chain` 改为全量扫描、`ops/monitor/anchor_audit.sh` 与生产 compose 锚定目录挂载（外部 WORM 凭据与 cron 上线待部署）；R2-07 已完成 `docs/compliance/PIPIA.md` 初评报告（待法务签字与生产演练）；R2-08 已完成代码与单测：关单/全额退款/日终对账接口、发票字段（迁移 `0007_payment_refund`）、支付宝 mock/真实退款调用、前端支付页关单/退款/对账入口（沙箱实测待真实密钥）；全量单测 **208 passed**。管理员开启率/生产推广待部署后执行。
 
 ### 2.1 真实评测集与门禁
 

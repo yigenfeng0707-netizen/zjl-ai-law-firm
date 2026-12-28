@@ -14,6 +14,7 @@ from __future__ import annotations
 import enum
 import json
 from datetime import datetime
+from decimal import Decimal
 
 from sqlalchemy import (
     BigInteger,
@@ -599,6 +600,14 @@ class PaymentOrder(TimestampMixin, Base):
     status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False, index=True)
     trade_no: Mapped[str | None] = mapped_column(String(64), nullable=True)
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # V3.0 R2-08：退款/关单/发票闭环
+    refund_no: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    refund_amount: Mapped[Decimal | None] = mapped_column(sa_types.Numeric(12, 2), nullable=True)
+    refund_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    refunded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    invoice_title: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    invoice_tax_no: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 

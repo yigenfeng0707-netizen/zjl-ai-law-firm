@@ -158,6 +158,8 @@ export function Pay() {
   const [orders, setOrders] = useState<any[]>([])
   const [msg, setMsg] = useState('')
   const [form, setForm] = useState({ subject: '', amount: '' })
+  const [reconDate, setReconDate] = useState(new Date().toISOString().slice(0, 10))
+  const [recon, setRecon] = useState<any>(null)
   const load = () => api.get<any>('/payment/orders').then(r => setOrders(r.items)).catch(() => {})
   useEffect(() => { load() }, [])
 
@@ -185,6 +187,33 @@ export function Pay() {
     } catch (e: any) { setMsg(e.message) }
   }
 
+  const closeOrder = async (orderNo: string) => {
+    if (!confirm(`确认关闭订单 ${orderNo}？`)) return
+    setMsg('')
+    try {
+      await api.post(`/payment/orders/${orderNo}/close`, {})
+      setMsg(`订单 ${orderNo} 已关闭`); load()
+    } catch (e: any) { setMsg(e.message) }
+  }
+
+  const refundOrder = async (orderNo: string) => {
+    const reason = prompt('退款原因：', '客户申请退款')
+    if (reason === null) return
+    setMsg('')
+    try {
+      const r = await api.post<any>(`/payment/orders/${orderNo}/refund`, { reason })
+      setMsg(`订单 ${orderNo} 已退款 ¥${r.refund_amount}（退款单号 ${r.refund_no}）`); load()
+    } catch (e: any) { setMsg(e.message) }
+  }
+
+  const runReconcile = async () => {
+    setMsg('')
+    try { setRecon(await api.get(`/payment/reconcile?date=${reconDate}`)) } catch (e: any) { setMsg(e.message) }
+  }
+
+  const statusText = (s: string) => ({ paid: '已支付', pending: '待支付', refunded: '已退款', closed: '已关闭' } as Record<string, string>)[s] || s
+  const statusColor = (s: string) => ({ paid: '#16a34a', pending: '#ca8a04', refunded: '#2563eb', closed: '#6b7280' } as Record<string, string>)[s] || '#6b7280'
+
   return (
     <div>
       <Header />
@@ -196,15 +225,27 @@ export function Pay() {
         <button>创建订单</button>
       </form>
       {msg && <p className="hint">{msg}</p>}
+      <div className="card row" style={{ gap: 8 }}>
+        <input type="date" value={reconDate} onChange={e => setReconDate(e.target.value)} />
+        <button onClick={runReconcile}>日终对账</button>
+        {recon && (
+          <span className="muted">
+            {recon.date}：订单 {recon.order_count} · 已支付 ¥{recon.paid_amount} · 已退 ¥{recon.refunded_amount} · {recon.matched ? '匹配' : `异常 ${recon.anomalies?.join('；')}`}
+          </span>
+        )}
+      </div>
       {orders.map(o => (
         <div key={o.id} className="card row">
-          <span className="badge" style={{ background: o.status === 'paid' ? '#16a34a' : o.status === 'pending' ? '#ca8a04' : '#6b7280' }}>
-            {o.status === 'paid' ? '已支付' : o.status === 'pending' ? '待支付' : o.status}
+          <span className="badge" style={{ background: statusColor(o.status) }}>
+            {statusText(o.status)}
           </span>
           <span>{o.order_no}</span>
           <span className="muted">{o.subject}</span>
           <b>¥ {o.amount}</b>
           {o.status === 'pending' && <button className="link" onClick={() => mockPay(o.order_no)}>模拟支付</button>}
+          {o.status === 'pending' && <button className="link" onClick={() => closeOrder(o.order_no)}>关单</button>}
+          {o.status === 'paid' && <button className="link" onClick={() => refundOrder(o.order_no)}>退款</button>}
+          {o.status === 'refunded' && <span className="muted">退款单 {o.refund_no}</span>}
         </div>
       ))}
       <p className="hint">当前为本地模拟模式；正式上线需在 .env 配置支付宝商户密钥（RSA2 自动启用沙箱/生产网关）。</p>
