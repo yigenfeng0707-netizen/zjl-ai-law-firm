@@ -1,0 +1,65 @@
+[
+  {
+    "ts": "2026-12-29T15:09:45.612109+00:00",
+    "method": "POST",
+    "path": "/git/blobs",
+    "status": 201,
+    "response_message": null
+  },
+  {
+    "ts": "2026-12-29T15:09:47.251199+00:00",
+    "method": "POST",
+    "path": "/git/trees",
+    "status": 201,
+    "response_message": null
+  },
+  {
+    "ts": "2026-12-29T15:09:48.385726+00:00",
+    "method": "POST",
+    "path": "/git/commits",
+    "status": 201,
+    "response_message": "test(d1-05): deliberate lint failure to verify branch protection block (temporary)"
+  },
+  {
+    "ts": "2026-12-29T15:09:50.566529+00:00",
+    "method": "POST",
+    "path": "/git/refs",
+    "status": 201,
+    "response_message": null
+  },
+  {
+    "ts": "2026-12-29T15:09:51.808113+00:00",
+    "method": "POST",
+    "path": "/pulls",
+    "status": 201,
+    "response_message": null
+  },
+  {
+    "ts": "2026-12-29T15:09:54.436138+00:00",
+    "method": "PUT",
+    "path": "/pulls/1/merge",
+    "status": 200,
+    "response_message": "Pull Request successfully merged"
+  },
+  {
+    "ts": "2026-12-29T15:10:12.870908+00:00",
+    "method": "PUT",
+    "path": "/pulls/1/merge",
+    "status": 200,
+    "response_message": "Pull Request successfully merged"
+  },
+  {
+    "ts": "2026-12-29T15:10:13.893862+00:00",
+    "method": "PATCH",
+    "path": "/pulls/1",
+    "status": 200,
+    "response_message": null
+  },
+  {
+    "ts": "2026-12-29T15:10:15.930029+00:00",
+    "method": "DELETE",
+    "path": "/git/refs/heads/test/d1-05-branch-protection-block",
+    "status": 204,
+    "response_message": null
+  }
+]

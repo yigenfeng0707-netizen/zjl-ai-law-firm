@@ -1,0 +1,41 @@
+{
+  "repo": "yigenfeng0707-netizen/zjl-ai-law-firm",
+  "branch_protection": {
+    "strict": true,
+    "contexts": [
+      "lint",
+      "unit-test",
+      "security-scan",
+      "integration-test",
+      "build",
+      "e2e"
+    ],
+    "enforce_admins": true,
+    "allow_force_pushes": false
+  },
+  "negative_pr_verified": {
+    "number": 2,
+    "url": "https://github.com/yigenfeng0707-netizen/zjl-ai-law-firm/pull/2",
+    "merged": false,
+    "state": "closed",
+    "head_sha": "31dbadcd4aeafa775d43f2bbb2838cd608ab4264",
+    "lint_conclusion": [
+      "failure"
+    ],
+    "test_branch_deleted_http": 404,
+    "merge_block_api_observed": [
+      {
+        "phase": "required_checks_pending",
+        "http_status": 405,
+        "message": "6 of 6 required status checks have not succeeded: 5 expected."
+      },
+      {
+        "phase": "lint_failure",
+        "http_status": 405,
+        "message": "Required status check \"lint\" is failing.",
+        "mergeable_state": "blocked"
+      }
+    ],
+    "passed": true
+  }
+}

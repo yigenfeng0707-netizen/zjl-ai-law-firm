@@ -1,0 +1,71 @@
+{
+  "url": "https://api.github.com/repos/yigenfeng0707-netizen/zjl-ai-law-firm/branches/master/protection",
+  "required_status_checks": {
+    "url": "https://api.github.com/repos/yigenfeng0707-netizen/zjl-ai-law-firm/branches/master/protection/required_status_checks",
+    "strict": false,
+    "contexts": [
+      "lint",
+      "unit-test",
+      "security-scan",
+      "integration-test",
+      "build",
+      "e2e"
+    ],
+    "contexts_url": "https://api.github.com/repos/yigenfeng0707-netizen/zjl-ai-law-firm/branches/master/protection/required_status_checks/contexts",
+    "checks": [
+      {
+        "context": "lint",
+        "app_id": 15368
+      },
+      {
+        "context": "unit-test",
+        "app_id": 15368
+      },
+      {
+        "context": "security-scan",
+        "app_id": 15368
+      },
+      {
+        "context": "integration-test",
+        "app_id": 15368
+      },
+      {
+        "context": "build",
+        "app_id": 15368
+      },
+      {
+        "context": "e2e",
+        "app_id": 15368
+      }
+    ]
+  },
+  "required_signatures": {
+    "url": "https://api.github.com/repos/yigenfeng0707-netizen/zjl-ai-law-firm/branches/master/protection/required_signatures",
+    "enabled": false
+  },
+  "enforce_admins": {
+    "url": "https://api.github.com/repos/yigenfeng0707-netizen/zjl-ai-law-firm/branches/master/protection/enforce_admins",
+    "enabled": false
+  },
+  "required_linear_history": {
+    "enabled": false
+  },
+  "allow_force_pushes": {
+    "enabled": false
+  },
+  "allow_deletions": {
+    "enabled": false
+  },
+  "block_creations": {
+    "enabled": false
+  },
+  "required_conversation_resolution": {
+    "enabled": true
+  },
+  "lock_branch": {
+    "enabled": false
+  },
+  "allow_fork_syncing": {
+    "enabled": false
+  }
+}
