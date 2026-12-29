@@ -480,7 +480,7 @@ def start_case(body: StartRequest, user: User = Depends(require_perms("case:writ
     # 异步编排：Celery 任务执行 16 Agent 主图（检查点在 Postgres，跨进程可恢复）
     from worker.tasks import run_case_pipeline
 
-    run_case_pipeline.apply_async(
+    task = run_case_pipeline.apply_async(
         kwargs={
             "case_id": case_id,
             "trace_id": trace_id,
@@ -488,4 +488,4 @@ def start_case(body: StartRequest, user: User = Depends(require_perms("case:writ
             "doc_type": body.doc_type,
         }
     )
-    return {"case_id": case_id, "case_no": case.case_no, "queued": True}
+    return {"case_id": case_id, "case_no": case.case_no, "queued": True, "task_id": getattr(task, "id", None)}
