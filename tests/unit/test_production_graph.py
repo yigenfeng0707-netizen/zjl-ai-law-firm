@@ -241,3 +241,78 @@ class TestDegradePaths:
         assert "FactAgent" not in result["agents_done"]
         assert "DraftAgent" not in result["agents_done"]
         assert "QAGateAgent" not in result["agents_done"]
+
+
+class TestWorkerAwaitingSummary:
+    """回归：LangGraph interrupt 挂起时 lawyer_result 未写入 state，Celery 终态与待审通知必须仍能识别"""
+
+    def test_real_graph_interrupt_detected(self, graph, monkeypatch, db):
+        from worker.tasks import _awaiting_lawyer, _summarize
+
+        for node, stub in happy_stubs().items():
+            monkeypatch.setitem(AGENTS, node, stub)
+        monkeypatch.setitem(
+            AGENTS,
+            "qa_gate",
+            StubAgent(
+                "QAGateAgent",
+                {
+                    "gate_result": {"passed": True, "checks": [], "failed_gates": [], "done": True},
+                    "gate_passed": True,
+                },
+            ),
+        )
+        monkeypatch.setitem(
+            AGENTS,
+            "lawyer_desk",
+            StubAgent(
+                "LawyerDeskAgent",
+                {
+                    "lawyer_result": {"awaiting_review": True, "done": True},
+                },
+            ),
+        )
+        result = _invoke(
+            graph,
+            {
+                "case_id": "case_int_sum",
+                "trace_id": "trc_int_sum",
+                "client_input": {},
+                "agents_done": [],
+                "redteam_rounds": 0,
+            },
+            thread_id="t-int-summary",
+        )
+        assert "__interrupt__" in result
+        assert not (result.get("lawyer_result") or {}).get("awaiting_review")
+        assert _awaiting_lawyer(result) is True
+        assert _summarize(result) == "awaiting_lawyer_review"
+
+    def test_interrupt_payload_and_terminal_precedence(self):
+        from worker.tasks import _awaiting_lawyer, _summarize
+
+        assert _awaiting_lawyer({"lawyer_result": {"awaiting_review": True}}) is True
+        other_intr = [{"value": {"type": "other_review"}}]
+        assert _awaiting_lawyer({"__interrupt__": other_intr}) is False
+        assert _summarize({"__interrupt__": other_intr}) == "in_progress"
+        assert (
+            _summarize({"degraded_to_human": True, "__interrupt__": [{"value": {"type": "lawyer_review"}}]})
+            == "degraded_to_human"
+        )
+        assert _summarize({"delivery_result": {"delivery_id": "d1"}}) == "delivered"
+
+    def test_pending_review_notification_emitted(self, monkeypatch):
+        from langgraph.types import Interrupt
+
+        import backend.app.notify.service as notify_mod
+        from worker.tasks import _emit_pipeline_notifications, _summarize
+
+        sent: list[dict] = []
+        monkeypatch.setattr(
+            notify_mod, "notify_case_event", lambda case_id, **kw: sent.append({"case_id": case_id, **kw})
+        )
+        res = {"__interrupt__": [Interrupt(value={"type": "lawyer_review", "case_id": "case_notify", "package": {}})]}
+        _emit_pipeline_notifications("case_notify", _summarize(res), res, "trc_notify")
+        assert len(sent) == 1
+        assert sent[0]["type"] == "pending_review"
+        assert sent[0]["dedup_key"] == "pending_review:case_notify:trc_notify"

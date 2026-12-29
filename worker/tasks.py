@@ -204,13 +204,20 @@ def _summarize(result: dict) -> str:
         return "degraded_to_human"
     if (result.get("delivery_result") or {}).get("delivery_id"):
         return "delivered"
-    if (result.get("lawyer_result") or {}).get("awaiting_review"):
+    if _awaiting_lawyer(result):
         return "awaiting_lawyer_review"
     return "in_progress"
 
 
 def _awaiting_lawyer(result: dict) -> bool:
-    return bool((result.get("lawyer_result") or {}).get("awaiting_review"))
+    if (result.get("lawyer_result") or {}).get("awaiting_review"):
+        return True
+    # LangGraph interrupt 在节点 return 前挂起，lawyer_result 尚未写入 state，需从 __interrupt__ 载荷识别终审暂停
+    for item in result.get("__interrupt__") or []:
+        payload = getattr(item, "value", item)
+        if not isinstance(payload, dict) or payload.get("type") == "lawyer_review":
+            return True
+    return False
 
 
 @celery_app.task(name="worker.tasks.health_check")

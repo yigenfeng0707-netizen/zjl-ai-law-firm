@@ -1,0 +1,421 @@
+{
+  "round1_no_kb_safety_degrade": {
+    "case_id": "case_real_960d94ce3d",
+    "trace_id": "trc_real_7cf178e123",
+    "wall_seconds": 195.37,
+    "task_result": {
+      "case_id": "case_real_960d94ce3d",
+      "status": "degraded_to_human",
+      "agents_done": [
+        "IntakeAgent",
+        "ConflictAgent",
+        "TriageAgent",
+        "FactAgent",
+        "OntologyAgent",
+        "ResearchAgent",
+        "GovernanceAgent",
+        "RiskAgent",
+        "DraftAgent",
+        "RedTeamAgent",
+        "QAGateAgent",
+        "CaseOpsAgent"
+      ],
+      "degraded": true,
+      "awaiting_lawyer": false
+    },
+    "task_error": null,
+    "case_status_db": "blocked",
+    "llm_calls_total": 7,
+    "mock_calls": 0,
+    "fallback_calls": 0,
+    "json_parse_errors": 1,
+    "by_model": {
+      "u2-flash": {
+        "calls": 4,
+        "prompt_tokens": 2094,
+        "completion_tokens": 10505
+      },
+      "u2": {
+        "calls": 3,
+        "prompt_tokens": 3141,
+        "completion_tokens": 20150
+      }
+    },
+    "sum_prompt_tokens": 5235,
+    "sum_completion_tokens": 30655,
+    "sum_total_tokens": 35890,
+    "sum_cost_cny_recorded": 0.5646,
+    "call_latency_p50_ms": 26608,
+    "call_latency_p95_ms": 70204,
+    "call_latency_max_ms": 70204,
+    "audit_actions_for_case": [],
+    "graph_state_summary": {
+      "snapshot_next": [],
+      "agents_done": [
+        "IntakeAgent",
+        "ConflictAgent",
+        "TriageAgent",
+        "FactAgent",
+        "OntologyAgent",
+        "ResearchAgent",
+        "GovernanceAgent",
+        "RiskAgent",
+        "DraftAgent",
+        "RedTeamAgent",
+        "QAGateAgent",
+        "CaseOpsAgent"
+      ],
+      "degraded_to_human": true,
+      "degrade_reason": "法规检索无结果，降级人工检索",
+      "errors": [],
+      "triage": {
+        "category": "劳动合同纠纷",
+        "risk_level": "high",
+        "force_manual": false
+      },
+      "fact": {
+        "count": 11,
+        "contradictions": 0,
+        "ungrounded_removed": 0
+      },
+      "research": {
+        "citations_count": 0,
+        "violations_count": 0,
+        "report_head": ""
+      },
+      "risk": {
+        "count": 16,
+        "top_severity": "critical"
+      },
+      "draft": {
+        "template_code": "TPL_INDICTMENT",
+        "chars": 1148,
+        "content_head": "# 民事起诉状\n\n**原告：** ［原告姓名］，［性别/身份证号码/住址/联系电话］。\n**被告：** 杭州某信息科技有限公司，住所地：［注册地址］，法定代表人：［姓名］，统一社会信用代码：［代码］。\n\n---\n\n**诉讼请求：**\n\n1. 请求判令被告支付拖欠原告2024年3月、4月工资共计人民币20000元；\n2. 请求判令被告支付未签订书面劳动合同的二倍工资差额人民币［金额待按银行流水及工资记录核算后填入］（计算期间：2024年2月至解除劳动合同之日）；\n3. 请求判令被告支付原告因被告未依法缴纳社会保险、未及时足额支付劳动报酬而解除劳动合同的经济补偿金人民币［金额待按工作年限及月平均工资核算后填入］；\n4. 请求判令本案诉讼费用由被告承担。\n\n---\n\n**事实与理由：**\n\n2024年1月，原告入职被告公司担任软件工程师，双方建立劳动关系。原告入职后，被告一直未与原告签订书面劳动"
+      },
+      "gate": {
+        "passed": true,
+        "failed_gates": []
+      },
+      "lawyer_awaiting_review": null
+    },
+    "notes": {
+      "tier_mapping": {
+        "LOW": "u2-flash",
+        "MID": "u2-flash",
+        "HIGH": "u2",
+        "fallback1": "u2-flash",
+        "fallback2": "u2"
+      },
+      "gateway": "https://maas-api.unisound.com/v1",
+      "case_level": "internal（铁律⑥禁止 secret 走公域 LLM，涉密模式未开私有化模型）",
+      "embedding_note": "本机 Ollama 未运行，ENV=development 下 RAG 向量使用项目内置 1024 维确定性字符 n-gram 回退（非神经语义向量）；LLM 生成全部为真实模型调用，mock 调用数单列核验为 0",
+      "infra_note": "临时 PG16/Redis/MinIO 容器测试后销毁，未触碰用户已有容器与数据卷；Celery worker 为独立进程 threads 池 --concurrency=2",
+      "kb_seed_status": "templates rc=0 tail=seeded: {'laws': 0, 'law_versions': 0, 'ontology': 0, 'relations': 0, 'precedents': 0, 'templates': 36, 'risk_rules': 0, 'updated': 0, 'chunks': 0, 'skipped': 0, 'chunks_rebuilt': 0}\n"
+    },
+    "usage_records_sample": [
+      {
+        "agent": null,
+        "model": "u2-flash",
+        "tier": "mid",
+        "prompt_tokens": 362,
+        "completion_tokens": 651,
+        "total_tokens": 1013,
+        "latency_ms": 4481,
+        "fallback": false,
+        "mock": false,
+        "json_parse_error": false,
+        "cost_cny": 0.008104
+      },
+      {
+        "agent": null,
+        "model": "u2-flash",
+        "tier": "mid",
+        "prompt_tokens": 529,
+        "completion_tokens": 8858,
+        "total_tokens": 9387,
+        "latency_ms": 41818,
+        "fallback": false,
+        "mock": false,
+        "json_parse_error": false,
+        "cost_cny": 0.075096
+      },
+      {
+        "agent": null,
+        "model": "u2-flash",
+        "tier": "low",
+        "prompt_tokens": 218,
+        "completion_tokens": 113,
+        "total_tokens": 331,
+        "latency_ms": 1388,
+        "fallback": false,
+        "mock": false,
+        "json_parse_error": false,
+        "cost_cny": 0.000662
+      },
+      {
+        "agent": null,
+        "model": "u2",
+        "tier": "high",
+        "prompt_tokens": 620,
+        "completion_tokens": 11389,
+        "total_tokens": 12009,
+        "latency_ms": 70204,
+        "fallback": false,
+        "mock": false,
+        "json_parse_error": false,
+        "cost_cny": 0.24018
+      },
+      {
+        "agent": null,
+        "model": "u2-flash",
+        "tier": "mid",
+        "prompt_tokens": 985,
+        "completion_tokens": 883,
+        "total_tokens": 1868,
+        "latency_ms": 6064,
+        "fallback": false,
+        "mock": false,
+        "json_parse_error": false,
+        "cost_cny": 0.014944
+      },
+      {
+        "agent": null,
+        "model": "u2",
+        "tier": "high",
+        "prompt_tokens": 1260,
+        "completion_tokens": 3656,
+        "total_tokens": 4916,
+        "latency_ms": 26608,
+        "fallback": false,
+        "mock": false,
+        "json_parse_error": true,
+        "cost_cny": 0.09832
+      },
+      {
+        "agent": null,
+        "model": "u2",
+        "tier": "high",
+        "prompt_tokens": 1261,
+        "completion_tokens": 5105,
+        "total_tokens": 6366,
+        "latency_ms": 39428,
+        "fallback": false,
+        "mock": false,
+        "json_parse_error": false,
+        "cost_cny": 0.12732
+      }
+    ]
+  },
+  "round2_with_labor_kb": {
+    "case_id": "case_real_eb59cc2e19",
+    "trace_id": "trc_real_f9a5387bb7",
+    "wall_seconds": 165.29,
+    "task_result": {
+      "case_id": "case_real_eb59cc2e19",
+      "status": "in_progress",
+      "agents_done": [
+        "IntakeAgent",
+        "ConflictAgent",
+        "TriageAgent",
+        "FactAgent",
+        "OntologyAgent",
+        "ResearchAgent",
+        "GovernanceAgent",
+        "RiskAgent",
+        "DraftAgent",
+        "RedTeamAgent",
+        "QAGateAgent"
+      ],
+      "degraded": false,
+      "awaiting_lawyer": false
+    },
+    "task_error": null,
+    "case_status_db": "intake",
+    "llm_calls_total": 7,
+    "mock_calls": 0,
+    "fallback_calls": 0,
+    "json_parse_errors": 0,
+    "by_model": {
+      "u2-med": {
+        "calls": 4,
+        "prompt_tokens": 3538,
+        "completion_tokens": 2598
+      },
+      "u2-flash": {
+        "calls": 1,
+        "prompt_tokens": 284,
+        "completion_tokens": 4486
+      },
+      "u2": {
+        "calls": 2,
+        "prompt_tokens": 2031,
+        "completion_tokens": 18359
+      }
+    },
+    "sum_prompt_tokens": 5853,
+    "sum_completion_tokens": 25443,
+    "sum_total_tokens": 31296,
+    "sum_cost_cny_recorded": 0.4664,
+    "call_latency_p50_ms": 12097,
+    "call_latency_p95_ms": 68880,
+    "call_latency_max_ms": 68880,
+    "audit_actions_for_case": [],
+    "graph_state_summary": {
+      "snapshot_next": [
+        "lawyer_desk"
+      ],
+      "agents_done": [
+        "IntakeAgent",
+        "ConflictAgent",
+        "TriageAgent",
+        "FactAgent",
+        "OntologyAgent",
+        "ResearchAgent",
+        "GovernanceAgent",
+        "RiskAgent",
+        "DraftAgent",
+        "RedTeamAgent",
+        "QAGateAgent"
+      ],
+      "degraded_to_human": false,
+      "degrade_reason": "",
+      "errors": [],
+      "triage": {
+        "category": "劳动合同纠纷",
+        "risk_level": "high",
+        "force_manual": false
+      },
+      "fact": {
+        "count": 20,
+        "contradictions": 0,
+        "ungrounded_removed": 0
+      },
+      "research": {
+        "citations_count": 8,
+        "violations_count": 0,
+        "report_head": "# 案件法律检索报告\n\n**一、未订立书面劳动合同的二倍工资责任**\n用人单位自用工之日起超过一个月不满一年未与劳动者订立书面劳动合同的，应当向劳动者每月支付二倍的工资。该二倍工资支付的起算时间为用工之日起满一个月的次日，截止时间为满一年的前一日[1][4]。\n\n**二、满一年未签合同的无固定期限劳动合同视为成立**\n用人单位自用工之日起满一年未与劳动者订立书面劳动合同的，自用工之日起满一个月的次日至满一年的前一日期间，仍应依法支付二倍工资；同时，自用工之日起满一年的当日，视为用人单位与劳动者已订立无固定期限劳动合同，用人单位应当立即与劳动者补订书面劳动合同[5]。\n\n**三、无固定期限劳动合"
+      },
+      "risk": {
+        "count": 17,
+        "top_severity": "high"
+      },
+      "draft": {
+        "template_code": "TPL_INDICTMENT",
+        "chars": 736,
+        "content_head": "民事起诉状\n\n原告：申请人（软件工程师），男/女，XXXX年XX月XX日出生，汉族，住XXXXXXXX，公民身份号码：XXXXXXXX，联系电话：XXXXXXXX。\n被告：杭州某信息科技有限公司，住所地XXXXXXXX，统一社会信用代码：XXXXXXXX，法定代表人：XXX，职务：总经理，联系电话：XXXXXXXX。\n\n诉讼请求：\n一、判令被告支付拖欠原告2024年3月、4月工资共计人民币20000元；\n二、判令被告支付未与原告签订书面劳动合同的二倍工资差额（自2024年2月起至2024年12月止，按原告月工资10000元标准计算）；\n三、判令被告支付因未依法为原告缴纳社会保险而解除劳动合同的经济补偿金（按原告月工资10000元标准及工作年限计算）；\n四、本案诉讼费用由被告承担。\n\n事实与理由：\n2024年1月，原告入职被告处担任软件工程师，双方口头约定了月薪及发放方式。入职后，被告未与原"
+      },
+      "gate": {
+        "passed": true,
+        "failed_gates": []
+      },
+      "lawyer_awaiting_review": null
+    },
+    "notes": {
+      "tier_mapping": {
+        "LOW": "u2-flash",
+        "MID": "u2-med",
+        "HIGH": "u2",
+        "fallback1": "u2-flash",
+        "fallback2": "u2"
+      },
+      "gateway": "https://maas-api.unisound.com/v1",
+      "case_level": "internal（铁律⑥禁止 secret 走公域 LLM，涉密模式未开私有化模型）",
+      "embedding_note": "本机 Ollama 未运行，ENV=development 下 RAG 向量使用项目内置 1024 维确定性字符 n-gram 回退（非神经语义向量）；LLM 生成全部为真实模型调用，mock 调用数单列核验为 0",
+      "infra_note": "临时 PG16/Redis/MinIO 容器测试后销毁，未触碰用户已有容器与数据卷；Celery worker 为独立进程 threads 池 --concurrency=2",
+      "kb_seed_status": "templates rc=0; labor_articles_seeded=57 in 237.0s"
+    },
+    "usage_records_sample": [
+      {
+        "agent": null,
+        "model": "u2-med",
+        "tier": "mid",
+        "prompt_tokens": 331,
+        "completion_tokens": 252,
+        "total_tokens": 583,
+        "latency_ms": 3494,
+        "fallback": false,
+        "mock": false,
+        "json_parse_error": false,
+        "cost_cny": 0.004664
+      },
+      {
+        "agent": null,
+        "model": "u2-med",
+        "tier": "mid",
+        "prompt_tokens": 467,
+        "completion_tokens": 1424,
+        "total_tokens": 1891,
+        "latency_ms": 12097,
+        "fallback": false,
+        "mock": false,
+        "json_parse_error": false,
+        "cost_cny": 0.015128
+      },
+      {
+        "agent": null,
+        "model": "u2-flash",
+        "tier": "low",
+        "prompt_tokens": 284,
+        "completion_tokens": 4486,
+        "total_tokens": 4770,
+        "latency_ms": 23000,
+        "fallback": false,
+        "mock": false,
+        "json_parse_error": false,
+        "cost_cny": 0.00954
+      },
+      {
+        "agent": null,
+        "model": "u2-med",
+        "tier": "mid",
+        "prompt_tokens": 1007,
+        "completion_tokens": 508,
+        "total_tokens": 1515,
+        "latency_ms": 5557,
+        "fallback": false,
+        "mock": false,
+        "json_parse_error": false,
+        "cost_cny": 0.01212
+      },
+      {
+        "agent": null,
+        "model": "u2",
+        "tier": "high",
+        "prompt_tokens": 556,
+        "completion_tokens": 13010,
+        "total_tokens": 13566,
+        "latency_ms": 68880,
+        "fallback": false,
+        "mock": false,
+        "json_parse_error": false,
+        "cost_cny": 0.27132
+      },
+      {
+        "agent": null,
+        "model": "u2-med",
+        "tier": "mid",
+        "prompt_tokens": 1733,
+        "completion_tokens": 414,
+        "total_tokens": 2147,
+        "latency_ms": 5156,
+        "fallback": false,
+        "mock": false,
+        "json_parse_error": false,
+        "cost_cny": 0.017176
+      },
+      {
+        "agent": null,
+        "model": "u2",
+        "tier": "high",
+        "prompt_tokens": 1475,
+        "completion_tokens": 5349,
+        "total_tokens": 6824,
+        "latency_ms": 36867,
+        "fallback": false,
+        "mock": false,
+        "json_parse_error": false,
+        "cost_cny": 0.13648
+      }
+    ]
+  }
+}
