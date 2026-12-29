@@ -1,0 +1,413 @@
+{
+  "date": "2026-12-29",
+  "embedding_model": "BAAI/bge-m3",
+  "embedding_base": "https://api.siliconflow.cn/v1",
+  "strict_env": "production（EMBED 失败抛 EMBED_UNAVAILABLE，零 Mock）",
+  "verify_rollout_cli_exit_code": 0,
+  "verify_rollout_report": {
+    "passed": true,
+    "counts": {
+      "laws_total": 1119,
+      "effective_laws": 884,
+      "distinct_effective_laws": 134,
+      "draft_or_unpublished_laws": 228,
+      "law_versions": 130,
+      "precedents_total": 52,
+      "precedents_published": 2,
+      "templates_total": 36,
+      "templates_published": 36,
+      "risk_rules_total": 63,
+      "risk_rules_published_enabled": 63,
+      "ontology_entities": 43,
+      "ontology_relations": 22,
+      "kb_chunks": 1234
+    },
+    "sources": {
+      "全国人民代表大会公报": 9,
+      "全国人民代表大会公报（2012修正）": 4,
+      "国家法律法规数据库": 874,
+      "全国人民代表大会公报（2023修订）": 1,
+      "unspecified": 3,
+      "北大法宝": 228
+    },
+    "guard_violations": [],
+    "citation_sample_size": 20,
+    "citation_all_ok": true,
+    "citations": [
+      {
+        "law_name": "中华人民共和国专利法",
+        "article_no": "第一条",
+        "validity": "effective",
+        "status": "published",
+        "ok": true,
+        "reason": null,
+        "has_source": true,
+        "source_url": "https://flk.npc.gov.cn/detail?id=ff808081752b7d430175e4651cbd1547&type=flfg",
+        "source": "国家法律法规数据库"
+      },
+      {
+        "law_name": "中华人民共和国专利法",
+        "article_no": "第七十一条",
+        "validity": "effective",
+        "status": "published",
+        "ok": true,
+        "reason": null,
+        "has_source": true,
+        "source_url": "https://flk.npc.gov.cn/detail?id=ff808081752b7d430175e4651cbd1547&type=flfg",
+        "source": "国家法律法规数据库"
+      },
+      {
+        "law_name": "中华人民共和国专利法",
+        "article_no": "第七十七条",
+        "validity": "effective",
+        "status": "published",
+        "ok": true,
+        "reason": null,
+        "has_source": true,
+        "source_url": "https://flk.npc.gov.cn/detail?id=ff808081752b7d430175e4651cbd1547&type=flfg",
+        "source": "国家法律法规数据库"
+      },
+      {
+        "law_name": "中华人民共和国专利法",
+        "article_no": "第三十三条",
+        "validity": "effective",
+        "status": "published",
+        "ok": true,
+        "reason": null,
+        "has_source": true,
+        "source_url": "https://flk.npc.gov.cn/detail?id=ff808081752b7d430175e4651cbd1547&type=flfg",
+        "source": "国家法律法规数据库"
+      },
+      {
+        "law_name": "中华人民共和国专利法",
+        "article_no": "第三十九条",
+        "validity": "effective",
+        "status": "published",
+        "ok": true,
+        "reason": null,
+        "has_source": true,
+        "source_url": "https://flk.npc.gov.cn/detail?id=ff808081752b7d430175e4651cbd1547&type=flfg",
+        "source": "国家法律法规数据库"
+      },
+      {
+        "law_name": "中华人民共和国专利法",
+        "article_no": "第二十三条",
+        "validity": "effective",
+        "status": "published",
+        "ok": true,
+        "reason": null,
+        "has_source": true,
+        "source_url": "https://flk.npc.gov.cn/detail?id=ff808081752b7d430175e4651cbd1547&type=flfg",
+        "source": "国家法律法规数据库"
+      },
+      {
+        "law_name": "中华人民共和国专利法",
+        "article_no": "第二十八条",
+        "validity": "effective",
+        "status": "published",
+        "ok": true,
+        "reason": null,
+        "has_source": true,
+        "source_url": "https://flk.npc.gov.cn/detail?id=ff808081752b7d430175e4651cbd1547&type=flfg",
+        "source": "国家法律法规数据库"
+      },
+      {
+        "law_name": "中华人民共和国专利法",
+        "article_no": "第五十五条",
+        "validity": "effective",
+        "status": "published",
+        "ok": true,
+        "reason": null,
+        "has_source": true,
+        "source_url": "https://flk.npc.gov.cn/detail?id=ff808081752b7d430175e4651cbd1547&type=flfg",
+        "source": "国家法律法规数据库"
+      },
+      {
+        "law_name": "中华人民共和国专利法",
+        "article_no": "第五十条",
+        "validity": "effective",
+        "status": "published",
+        "ok": true,
+        "reason": null,
+        "has_source": true,
+        "source_url": "https://flk.npc.gov.cn/detail?id=ff808081752b7d430175e4651cbd1547&type=flfg",
+        "source": "国家法律法规数据库"
+      },
+      {
+        "law_name": "中华人民共和国专利法",
+        "article_no": "第八十二条",
+        "validity": "effective",
+        "status": "published",
+        "ok": true,
+        "reason": null,
+        "has_source": true,
+        "source_url": "https://flk.npc.gov.cn/detail?id=ff808081752b7d430175e4651cbd1547&type=flfg",
+        "source": "国家法律法规数据库"
+      },
+      {
+        "law_name": "中华人民共和国专利法",
+        "article_no": "第六十六条",
+        "validity": "effective",
+        "status": "published",
+        "ok": true,
+        "reason": null,
+        "has_source": true,
+        "source_url": "https://flk.npc.gov.cn/detail?id=ff808081752b7d430175e4651cbd1547&type=flfg",
+        "source": "国家法律法规数据库"
+      },
+      {
+        "law_name": "中华人民共和国专利法",
+        "article_no": "第六十条",
+        "validity": "effective",
+        "status": "published",
+        "ok": true,
+        "reason": null,
+        "has_source": true,
+        "source_url": "https://flk.npc.gov.cn/detail?id=ff808081752b7d430175e4651cbd1547&type=flfg",
+        "source": "国家法律法规数据库"
+      },
+      {
+        "law_name": "中华人民共和国专利法",
+        "article_no": "第六条",
+        "validity": "effective",
+        "status": "published",
+        "ok": true,
+        "reason": null,
+        "has_source": true,
+        "source_url": "https://flk.npc.gov.cn/detail?id=ff808081752b7d430175e4651cbd1547&type=flfg",
+        "source": "国家法律法规数据库"
+      },
+      {
+        "law_name": "中华人民共和国专利法",
+        "article_no": "第十七条",
+        "validity": "effective",
+        "status": "published",
+        "ok": true,
+        "reason": null,
+        "has_source": true,
+        "source_url": "https://flk.npc.gov.cn/detail?id=ff808081752b7d430175e4651cbd1547&type=flfg",
+        "source": "国家法律法规数据库"
+      },
+      {
+        "law_name": "中华人民共和国专利法",
+        "article_no": "第十二条",
+        "validity": "effective",
+        "status": "published",
+        "ok": true,
+        "reason": null,
+        "has_source": true,
+        "source_url": "https://flk.npc.gov.cn/detail?id=ff808081752b7d430175e4651cbd1547&type=flfg",
+        "source": "国家法律法规数据库"
+      },
+      {
+        "law_name": "中华人民共和国专利法",
+        "article_no": "第四十四条",
+        "validity": "effective",
+        "status": "published",
+        "ok": true,
+        "reason": null,
+        "has_source": true,
+        "source_url": "https://flk.npc.gov.cn/detail?id=ff808081752b7d430175e4651cbd1547&type=flfg",
+        "source": "国家法律法规数据库"
+      },
+      {
+        "law_name": "中华人民共和国个人信息保护法",
+        "article_no": "第一条",
+        "validity": "effective",
+        "status": "published",
+        "ok": true,
+        "reason": null,
+        "has_source": true,
+        "source_url": "https://flk.npc.gov.cn/detail?id=ff8081817b6472a3017b656cc2040044&type=flfg",
+        "source": "国家法律法规数据库"
+      },
+      {
+        "law_name": "中华人民共和国个人信息保护法",
+        "article_no": "第七十四条",
+        "validity": "effective",
+        "status": "published",
+        "ok": true,
+        "reason": null,
+        "has_source": true,
+        "source_url": "https://flk.npc.gov.cn/detail?id=ff8081817b6472a3017b656cc2040044&type=flfg",
+        "source": "国家法律法规数据库"
+      },
+      {
+        "law_name": "中华人民共和国个人信息保护法",
+        "article_no": "第三十一条",
+        "validity": "effective",
+        "status": "published",
+        "ok": true,
+        "reason": null,
+        "has_source": true,
+        "source_url": "https://flk.npc.gov.cn/detail?id=ff8081817b6472a3017b656cc2040044&type=flfg",
+        "source": "国家法律法规数据库"
+      },
+      {
+        "law_name": "中华人民共和国个人信息保护法",
+        "article_no": "第三十六条",
+        "validity": "effective",
+        "status": "published",
+        "ok": true,
+        "reason": null,
+        "has_source": true,
+        "source_url": "https://flk.npc.gov.cn/detail?id=ff8081817b6472a3017b656cc2040044&type=flfg",
+        "source": "国家法律法规数据库"
+      }
+    ],
+    "failures": [],
+    "warnings": [
+      "存在 228 条草稿/未发布法条，需运营复核后发布",
+      "判例发布态 2/52，未发布条目不会参与检索（双人复核后发布）"
+    ]
+  },
+  "seed_summary": {
+    "env": "production",
+    "production_strict_no_mock_mode": true,
+    "wall_seconds": 297.23,
+    "seed_stats": {
+      "laws": 1119,
+      "law_versions": 130,
+      "ontology": 43,
+      "relations": 22,
+      "precedents": 52,
+      "templates": 36,
+      "risk_rules": 63,
+      "updated": 0,
+      "chunks": 1234,
+      "skipped": 0,
+      "chunks_rebuilt": 1234
+    },
+    "siliconflow_embed_calls": 1240,
+    "siliconflow_embed_tokens": 105130,
+    "pkulaw_status_counts": {
+      "draft": 228
+    },
+    "official_status_counts": {
+      "published": 891
+    },
+    "lawyer_test_user_created": true,
+    "semantic_search_regression": [
+      {
+        "query": "公司没签劳动合同可以要求二倍工资吗",
+        "hits": [
+          {
+            "text": "《中华人民共和国劳动合同法》第八十二条：用人单位自用工之日起超过一个月不满一年未与劳动者订立书面劳动合同的，应当向劳动者每月支付二倍的工资。用人单位违反本法规定不与劳动者订立无固定",
+            "score": 0.75,
+            "validity": "effective"
+          },
+          {
+            "text": "《中华人民共和国劳动合同法》第十一条：用人单位未在用工的同时订立书面劳动合同，与劳动者约定的劳动报酬不明确的，新招用的劳动者的劳动报酬按照集体合同规定的标准执行；没有集体合同或者集",
+            "score": 0.658,
+            "validity": "effective"
+          },
+          {
+            "text": "《中华人民共和国劳动合同法》第八十七条：用人单位违反本法规定解除或者终止劳动合同的，应当依照本法第四十七条规定的经济补偿标准的二倍向劳动者支付赔偿金。",
+            "score": 0.6278,
+            "validity": "effective"
+          }
+        ]
+      },
+      {
+        "query": "拖欠工资几个月如何解除劳动合同要补偿",
+        "hits": [
+          {
+            "text": "《中华人民共和国劳动合同法》第四十条：有下列情形之一的，用人单位提前三十日以书面形式通知劳动者本人或者额外支付劳动者一个月工资后，可以解除劳动合同：\n（一）劳动者患病或者非因工负伤",
+            "score": 0.7294,
+            "validity": "effective"
+          },
+          {
+            "text": "《中华人民共和国劳动合同法》第八十七条：用人单位违反本法规定解除或者终止劳动合同的，应当依照本法第四十七条规定的经济补偿标准的二倍向劳动者支付赔偿金。",
+            "score": 0.714,
+            "validity": "effective"
+          },
+          {
+            "text": "《中华人民共和国劳动合同法》第四十六条：有下列情形之一的，用人单位应当向劳动者支付经济补偿：\n（一）劳动者依照本法第三十八条规定解除劳动合同的；\n（二）用人单位依照本法第三十六条规",
+            "score": 0.7139,
+            "validity": "effective"
+          }
+        ]
+      },
+      {
+        "query": "合同约定的违约金太高法院能调低吗",
+        "hits": [
+          {
+            "text": "《中华人民共和国民法典》第五百八十五条：当事人可以约定一方违约时应当根据违约情况向对方支付一定数额的违约金，也可以约定因违约产生的损失赔偿额的计算方法。约定的违约金低于造成的损失的",
+            "score": 0.7111,
+            "validity": "effective"
+          },
+          {
+            "text": "《中华人民共和国民法典》第五百八十四条：当事人一方不履行合同义务或者履行合同义务不符合约定，造成对方损失的，损失赔偿额应当相当于因违约所造成的损失，包括合同履行后可以获得的利益；但",
+            "score": 0.6363,
+            "validity": "effective"
+          },
+          {
+            "text": "《中华人民共和国民法典》第五百七十七条：当事人一方不履行合同义务或者履行合同义务不符合约定的，应当承担继续履行、采取补救措施或者赔偿损失等违约责任。",
+            "score": 0.6211,
+            "validity": "effective"
+          }
+        ]
+      },
+      {
+        "query": "试用期被无故辞退有没有赔偿",
+        "hits": [
+          {
+            "text": "《中华人民共和国劳动合同法》第八十一条：用人单位提供的劳动合同文本未载明本法规定的劳动合同必备条款或者用人单位未将劳动合同文本交付劳动者的，由劳动行政部门责令改正；给劳动者造成损害",
+            "score": 0.6111,
+            "validity": "effective"
+          },
+          {
+            "text": "《中华人民共和国劳动合同法》第二十一条：在试用期中，除劳动者有本法第三十九条和第四十条第一项、第二项规定的情形外，用人单位不得解除劳动合同。用人单位在试用期解除劳动合同的，应当向劳",
+            "score": 0.6073,
+            "validity": "effective"
+          },
+          {
+            "text": "《中华人民共和国劳动合同法》第九十条：劳动者违反本法规定解除劳动合同，或者违反劳动合同中约定的保密义务或者竞业限制，给用人单位造成损失的，应当承担赔偿责任。",
+            "score": 0.5952,
+            "validity": "effective"
+          }
+        ]
+      },
+      {
+        "query": "房屋租期满房东不退押金怎么办",
+        "hits": [
+          {
+            "text": "《中华人民共和国劳动合同法》第四十八条：用人单位违反本法规定解除或者终止劳动合同，劳动者要求继续履行劳动合同的，用人单位应当继续履行；劳动者不要求继续履行劳动合同或者劳动合同已经不",
+            "score": 0.5723,
+            "validity": "effective"
+          },
+          {
+            "text": "《中华人民共和国民事诉讼法》第二百六十五条：人民法院采取本法第二百五十三条、第二百五十四条、第二百五十五条规定的执行措施后，被执行人仍不能偿还债务的，应当继续履行义务。债权人发现被",
+            "score": 0.5662,
+            "validity": "effective"
+          },
+          {
+            "text": "《中华人民共和国企业破产法》第一百一十八条：债权人未受领的破产财产分配额，管理人应当提存。债权人自最后分配公告之日起满二个月仍不领取的，视为放弃受领分配的权利，管理人或者人民法院应",
+            "score": 0.5591,
+            "validity": "effective"
+          }
+        ]
+      },
+      {
+        "query": "员工社保一直没交怎么维权",
+        "hits": [
+          {
+            "text": "《中华人民共和国劳动合同法》第八十二条：用人单位自用工之日起超过一个月不满一年未与劳动者订立书面劳动合同的，应当向劳动者每月支付二倍的工资。用人单位违反本法规定不与劳动者订立无固定",
+            "score": 0.5845,
+            "validity": "effective"
+          },
+          {
+            "text": "《中华人民共和国企业破产法》第一百二十七条：债务人违反本法规定，拒不向人民法院提交或者提交不真实的财产状况说明、债务清册、债权清册、有关财务会计报告以及职工工资的支付情况和社会保险",
+            "score": 0.5736,
+            "validity": "effective"
+          },
+          {
+            "text": "《中华人民共和国劳动合同法》第八十一条：用人单位提供的劳动合同文本未载明本法规定的劳动合同必备条款或者用人单位未将劳动合同文本交付劳动者的，由劳动行政部门责令改正；给劳动者造成损害",
+            "score": 0.55,
+            "validity": "effective"
+          }
+        ]
+      }
+    ]
+  }
+}
