@@ -43,12 +43,13 @@
 | `[x]` | D0-05 | **P1** | **仓库密钥与交付包卫生审计（R1-11 收尾）** | 无 | ① `git ls-files` 列表中无任何 `.env`（仅允许 `.env.example` 类模板）；② 用正则（`sk-[A-Za-z0-9]{16,}`、`pk-[a-f0-9]{20,}`）扫描所有被 Git 跟踪文件，0 匹配真实密钥（测试占位符白名单需注明）；③ `python scripts/build_delivery_bundle.py` 产出的包复查不含 `.env*`（仅模板除外） | `quality/reports/repo_secret_hygiene_<date>.json` | 0.5d | R1-11 |
 | `[x]` | D0-06 | **P0** | **发布与回滚脚本加固及沙箱测试**（DS-05）。① `rollback_prod.sh` 同时恢复并等待 `api worker beat` healthy；② 默认不再 `rm -rf "$SNAP"`，仅显式 `--prune-snapshot` 才清理；③ `deploy_prod.sh` 与 `rollback_prod.sh` 增加显式目标环境确认（操作默认生产 host 必须 `CONFIRM_TARGET_ENV=prod`，操作 staging 必须 `CONFIRM_TARGET_ENV=staging`，否则 `exit 1`）；④ 非紧急禁止 `SKIP_TESTS=1`/`SKIP_BACKUP=1`（需 `EMERGENCY_CHANGE_ID` 才允许并打印警告） | 无 | 用本地 mock `ssh`/`docker`/`curl` 的 bash 沙箱测试脚本验证：① 未设确认变量时脚本立即非 0 退出且 0 次 ssh 调用；② 回滚沙箱日志包含 `beat` 重启且快照目录保留；③ `shellcheck`（若本机无则经 CI 或 WSL 容器执行）0 error；④ 脚本逻辑中不含数据库自动 `alembic downgrade` | `tests/` 或 `quality/reports/release_rollback_script_sandbox.json`（含沙箱测试断言结果） | 1.0d | R1-02、OPS-02 |
 | `[x]` | D0-07 | **P1** | **离线审计锚定无库验签回归 + 建立 `ops/postmortems/` 模板**（DS-04、DS-05）。核实并在干净隔离目录（不连任何业务 DB）跑通 `python -m backend.app.audit.anchor verify <file>` 无 `--db-check` 路径；新建 `ops/postmortems/TEMPLATE.md`（字段：事件 ID/等级/时间线/影响面/根因/恢复动作/改进项 owner 与截止日/复盘签字） | 无 | 脚本化断言：① 正常锚定文件离线 `verify` 退出码 0 且 stdout JSON `valid=true`；② 篡改 `anchor_sha256` 或签名 1 个字符后退出码非 0（实测退出码 1）；③ `ops/postmortems/TEMPLATE.md` 存在且含上述必备字段；④ `python -m backend.app.audit.anchor create` 在审计链完整测试库退出码 0 | `tests/unit/` 补充离线验签测试 + `quality/reports/anchor_offline_verify.json` | 0.5d | R1-09、R2-06 |
-| `[ ]` | D0-08 | **P1** | **4C8G 限资源预校准与整案排队压测脚本扩展（R4-03 预研）**（DS-07）。扩展 `scripts/load_test_r4.py`（增 `--mode pipeline` 或子参数，复用 HTTP `/workbench/cases/start` 投递合成 `internal` 案件并统计队列/耗时，绝不直插生产库）；在本机 Docker 限制 4 核 8G 的临时环境实测 worker concurrency 2/4/8 三档（模型 LOW=`u2-flash`、MID=`u2-med`、HIGH=`u2`） | D1-03 不依赖（用本地已验证可用的云知声 key） | 压测脚本可复现执行并输出 JSON：每档记录投递数、到达 `lawyer_desk` 成功数（成功率）、入队到终审暂停 P50/P95、HTTP 429 计数与占比、队列峰值长度与清空时间；报告明确标注“本机 4C8G 限容器模拟，非正式生产验收” | `quality/reports/pipeline_load_precalib_<date>.json` 与 `.md` | 1.5d | R4-03 |
+| `[x]` | D0-08 | **P1** | **4C8G 限资源预校准与整案排队压测脚本扩展（R4-03 预研）**（DS-07）。扩展 `scripts/load_test_r4.py`（增 `--mode pipeline` 或子参数，复用 HTTP `/workbench/cases/start` 投递合成 `internal` 案件并统计队列/耗时，绝不直插生产库）；在本机 Docker 限制 4 核 8G 的临时环境实测 worker concurrency 2/4/8 三档（模型 LOW=`u2-flash`、MID=`u2-med`、HIGH=`u2`） | D1-03 不依赖（用本地已验证可用的云知声 key） | 压测脚本可复现执行并输出 JSON：每档记录投递数、到达 `lawyer_desk` 成功数（成功率）、入队到终审暂停 P50/P95、HTTP 429 计数与占比、队列峰值长度与清空时间；报告明确标注“本机 4C8G 限容器模拟，非正式生产验收” | `quality/reports/pipeline_load_precalib_<date>.json` 与 `.md` | 1.5d | R4-03 |
 
-#### Wave 0 已验收任务（D0-01~D0-07）证据、commit 与 CI 绑定验收记录
+#### Wave 0 已验收任务（D0-01~D0-08）证据、commit 与 CI 绑定验收记录
 
 - **代码提交 C1**：`034d2967a86ee8eed594533ebeb8f7761895a227`（已推送 `origin/master`，CI run [`52446447476`](https://github.com/yigenfeng0707-netizen/zjl-ai-law-firm/actions/runs/52446447476) 6 项检查 `lint`/`unit-test`/`security-scan`/`integration-test`/`build`/`e2e` 全部 `success`）。
 - **代码与证据提交 C2**：`89ada7eb0f66b57bf09d5fda9ec80ce2efed9cdf`（已推送 `origin/master`，CI run [`52448504650`](https://github.com/yigenfeng0707-netizen/zjl-ai-law-firm/actions/runs/52448504650) 6 项检查全部 `success`；C2 本地全量单测 306 passed、覆盖率 84.09%、ruff 全过、ShellCheck v0.10.0 `-e SC2029` 退出码 0）。
+- **D0-08 提交链（如实披露，不隐去中间红灯）**：压测脚本与 `task_id` 功能代码在 `6bbdccb073802fb47807fa5ab0bd68d96fd61792` 落盘并挂载运行（该 SHA 开测时 tracked 工作区干净，实测 JSON `commit_sha` 即此值；其自身 CI run `52450884479` 中 unit-test 因新测试文件含字面量 `sk-ABCDEFGH...` 触发 D0-05 密钥卫生正则失败、e2e 出现 1 例下载超时）。修正测试字面量为运行时拼接后的提交 `592ac173008e5ec879b5855f968d694fb69d0b0f`（与 `6bbdccb` 的 `backend/`、`scripts/` 目录 `git diff` 为空，代码逐字节一致）CI run [`52451620078`](https://github.com/yigenfeng0707-netizen/zjl-ai-law-firm/actions/runs/52451620078) **6/6 全绿**；实测证据 JSON/MD 与 Markdown 模板微调、SOP 同步提交于 `bee65aa9613d778bd5f510076df27090160123e9`，CI run [`52454861514`](https://github.com/yigenfeng0707-netizen/zjl-ai-law-firm/actions/runs/52454861514) **6/6 全绿**（本地全量 311 passed、覆盖率 84.08%、ruff 全过）。压测结束后临时容器 `down -v` 全部清理（`remaining_containers=0`）、临时目录删除、报告 0 密钥泄漏。
 
 | 任务 | 代码/测试所在 commit SHA | 绑定全绿 CI run | 已归档证据文件（均在 `quality/reports/`，随 C2 commit `89ada7eb0f66b57bf09d5fda9ec80ce2efed9cdf` 入库） | 验收结论 |
 |---|---|---|---|---|
@@ -59,6 +60,7 @@
 | D0-05 | `89ada7eb0f66b57bf09d5fda9ec80ce2efed9cdf` | `52448504650` | `repo_secret_hygiene_20261229.json`（verdict=PASS） | Git 跟踪文件无 `.env`、密钥正则 0 匹配、交付包仅放行 `.env.example` 且包内复查无 `.env` |
 | D0-06 | `89ada7eb0f66b57bf09d5fda9ec80ce2efed9cdf` | `52448504650` | `release_rollback_script_sandbox.json`（verdict=PASS）；`tests/unit/test_d06_release_sandbox.py` | 未确认环境 0 次 ssh 即非 0 退出；rollback 恢复 `api worker beat` healthy 且默认保留快照；无 DB downgrade；ShellCheck exit 0 |
 | D0-07 | `89ada7eb0f66b57bf09d5fda9ec80ce2efed9cdf` | `52448504650` | `anchor_offline_verify.json`（verdict=PASS）；`ops/postmortems/TEMPLATE.md`；`tests/unit/test_d05_d07_hygiene_anchor.py` | 干净隔离目录无 `--db-check` 离线验签退出码 0 且 `valid=true`；篡改后退出码 1；`create` 退出码 0；复盘模板必备字段齐全 |
+| D0-08 | 实测开测 commit `6bbdccb073802fb47807fa5ab0bd68d96fd61792`；同代码全绿 commit `592ac173008e5ec879b5855f968d694fb69d0b0f`；证据 commit `bee65aa9613d778bd5f510076df27090160123e9` | `52451620078`（6/6 绿）与 `52454861514`（6/6 绿） | `pipeline_load_precalib_20261229.json` 与 `.md`；`tests/unit/test_load_test_pipeline.py`；`docs/ops/DELIVERY_SOP.md` 8.2 节 | 4C8G（实测 4.0 CPU / 8192 MiB，5 容器全含）临时隔离 Docker 栈，LOW=`u2-flash`/MID=`u2-med`/HIGH=`u2`；HTTP 投递 concurrency 2/4/8 每档 8 案：到达 lawyer_desk 7/8、5/8、4/8（成功率 87.5%/62.5%/50.0%，与 PG `LawyerDeskAgent` 成功案件数一致），入队到暂停 P50/P95 为 346.56/501.23s、213.65/255.82s、109.06/165.18s（仅到达样本），API HTTP 429=0、模型网关 HTTP 429=0、LLM mock=0；队列 LLEN 峰值 6/4/0（`unacked` 峰值 2/4/8），清空时间 369.95/163.81/1.01s；报告显著标注“本机 4C8G 限容器模拟，非正式生产验收”，临时环境已销毁 |
 
 ---
 
@@ -127,7 +129,7 @@
 
 ## 门禁里程碑汇总（供自动化解析的勾选清单）
 
-- [ ] **G0 本机工程收口 Gate**：`D0-01`~`D0-08` 全部 `[x]`（尤其 `D0-01`/`D0-02` 终稿哈希一致与门户贯通测试通过，配置与回滚脚本加固完毕）
+- [x] **G0 本机工程收口 Gate**：`D0-01`~`D0-08` 全部 `[x]`（尤其 `D0-01`/`D0-02` 终稿哈希一致与门户贯通测试通过，配置与回滚脚本加固完毕；各任务证据与 CI 6/6 绿绑定见上方验收记录）
 - [ ] **G1 外部解锁 Gate**：当前计划投产路径所需的 `D1-01`~`D1-08` 中对应项全部 `[x]`（或按书面批准降级方案完成替代验收并记录）
 - [ ] **G2 Staging 就绪 Gate**：`D2-01`~`D2-06` 全部 `[x]`（staging 四隔离、回滚 RTO ≤300s、7 日异地备份、恢复验链完整、5 分钟告警演练通过）
 - [ ] **G3 生产上线与安全合规 Gate**：`D3-01`~`D3-08`、`D3-11`~`D3-13` 全部 `[x]`（生产发布迁移、知识库与 20 条人工复核、MFA/Cookie/审计锚定/PIPIA/涉密与租户隔离全过）
