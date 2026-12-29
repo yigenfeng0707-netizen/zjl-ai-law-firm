@@ -733,36 +733,42 @@ def render_pipeline_markdown(result: dict) -> str:
     """把 pipeline 压测结果渲染为可读 Markdown（必须显著标注本机 4C8G 模拟非正式生产验收）"""
     env = result.get("environment", {})
     caps = env.get("resource_limits_actual", {})
+    seed_info = result.get("seed_stats", {})
+    law_seed = seed_info.get("seed_stats", {}) if isinstance(seed_info.get("seed_stats"), dict) else seed_info
+    pg_all_match = all(
+        t.get("pg_crosscheck", {}).get("celery_reached_matches_pg_agentrun") for t in result.get("tiers", [])
+    )
     lines = [
         "# D0-08 4C8G 限资源整案排队预校准压测报告（真实 LLM）",
         "",
         f"> **口径声明**：**{PIPELINE_SCOPE_DISCLAIMER}**。",
         "",
         f"- 执行日期：{result.get('date')}",
-        f"- 代码 commit SHA：`{result.get('commit_sha')}`（测试期间工作区干净：`{result.get('worktree_clean')}`）",
+        f"- 实测开始时代码 commit SHA：`{result.get('commit_sha')}`（开测时 tracked 工作区干净：`{result.get('worktree_clean')}`；容器内挂载源码运行）",
         f"- Docker Server：{env.get('docker_server_version')}；宿主机逻辑 CPU：{env.get('host_ncpu')}；Docker VM 可见内存 GiB：{env.get('docker_mem_gib')}",
-        f"- 临时容器 cgroup 配额实测总和：CPU `{caps.get('total_cpus')}` 核 / 内存 `{caps.get('total_mem_mib')}` MiB（各容器明细见 JSON `environment.resource_limits_actual.containers`）",
+        f"- 临时容器 cgroup 配额实测总和：CPU `{caps.get('total_cpus')}` 核 / 内存 `{caps.get('total_mem_mib')}` MiB（各容器明细见 JSON 每档 `resource_limits_actual.containers`，共 5 个容器全部实测一致）",
         f"- 模型配置：LOW=`{env.get('llm_low_model')}`、MID=`{env.get('llm_mid_model')}`、HIGH=`{env.get('llm_high_model')}`，"
-        f"网关 `{env.get('llm_base_host')}`；兜底槽位1=`{env.get('llm_fallback_model')}`（同网关 `u2-flash`）；Embedding=`{env.get('llm_embed_model')}`",
+        f"网关 `{env.get('llm_base_host')}`；兜底槽位1=`{env.get('llm_fallback_model')}`（同网关 `u2-flash`）；Embedding=`{env.get('llm_embed_model')}`（网关 `{env.get('llm_embed_host')}`）",
         f"- Worker 参数：`CELERY_PREFETCH_MULTIPLIER={env.get('celery_prefetch_multiplier')}`、`task_acks_late=True`、"
         f"LLM 单次超时 `{env.get('llm_timeout_seconds')}`s、API 限流 `{env.get('rate_limit_per_minute')}` 次/分/用户、`PKULAW_ENABLED=false`",
         f"- 投递方式：HTTP `POST /api/v1/workbench/cases/start`（`level=internal`，合成脱敏民商事纠纷文本，非涉密、不直插业务库建案）；"
         f"每档并发突发投递 `{result.get('pipeline_cases_per_tier')}` 案，账号池 `{result.get('pipeline_accounts')}` 个已复核律师账号轮询，"
         f"档位超时 `{result.get('tier_timeout_s')}`s。",
-        f"- 知识库初始化：种子法条/规则/模板等块 `{result.get('seed_stats', {}).get('chunks')}` 个，真实 bge-m3 批量 HTTP 预取向量 "
-        f"`{result.get('seed_stats', {}).get('embed_http_batch_calls')}` 批，`mock_embed` 回退 **0 次**（脚本内嵌不可回退的 HTTP embed 函数）。",
+        f"- 知识库初始化：`seed_knowledge` 新增向量块 `{law_seed.get('chunks')}` 个（库内总块 `{seed_info.get('kb_chunks_in_db')}`），"
+        f"真实 bge-m3 批量 HTTP 预取向量 `{seed_info.get('embed_http_batch_calls')}` 批，预取 `{seed_info.get('prewarm_seconds')}`s + 种子写库 `{seed_info.get('seed_write_seconds')}`s，`mock_embed` 回退 **0 次**。",
+        f"- Celery 暂停数与 PG `LawyerDeskAgent` 成功案件数交叉核验：全部档位一致 = `{pg_all_match}`。",
         "",
         "## 1. 分档实测核心指标对比",
         "",
-        "| Worker 并发 | 投递数 | HTTP 200 接受数 | 到达 lawyer_desk 数 | 成功率(占投递) | 入队→终审暂停 P50(s) | 入队→终审暂停 P95(s) | "
+        "| Worker 并发 | 投递数 | HTTP 200 接受数 | 到达 lawyer_desk 数 | 成功率(占投递) | 入队→终审暂停 P50(s) | 入队→终审暂停 P95(s) | 时延样本数 | "
         "应用 HTTP 429 数(占比) | 模型网关 429 数(占 chat 响应) | Broker 队列峰值 LLEN | 队列清空时间(s) | 全部任务落定时间(s) | LLM fallback 次数 | LLM mock 次数 |",
-        "|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+        "|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for t in result.get("tiers", []):
         pg = t.get("pg_crosscheck", {})
         lines.append(
             f"| {t['worker_concurrency']} | {t['submitted_count']} | {t['http_accepted_count']} | {t['reached_lawyer_desk_count']} | "
-            f"{t['reached_lawyer_desk_rate_pct']}% | {t['enqueue_to_pause_p50_s']} | {t['enqueue_to_pause_p95_s']} | "
+            f"{t['reached_lawyer_desk_rate_pct']}% | {t['enqueue_to_pause_p50_s']} | {t['enqueue_to_pause_p95_s']} | {t.get('enqueue_to_pause_samples')} | "
             f"{t['api_http_429_count']} ({t['api_http_429_rate_pct']}%) | "
             f"{t['model_gateway_429_count']} ({t['model_gateway_429_rate_pct']}%) | {t['queue_peak_length']} | "
             f"{t['broker_queue_clear_seconds'] if t['broker_queue_clear_seconds'] is not None else '超时未清空'} | "
@@ -774,26 +780,56 @@ def render_pipeline_markdown(result: dict) -> str:
         "",
         "1. **到达 `lawyer_desk` 判据**：Celery 任务 `SUCCESS` 且返回 `awaiting_lawyer=True`（或 `status=awaiting_lawyer_review`）。"
         "同时用 PG `agent_runs` 中 `LawyerDeskAgent` 且 `status='success'` 的去重案件数做数据库侧交叉核验（见 JSON `pg_crosscheck`）；"
-        "未终审前 `DeliveryAgent` 不运行。",
+        "未终审前 `DeliveryAgent` 不运行。其余落定的案件在本次结果中以 `outcome=degraded_to_human` 记录（门禁未过/降级转人工分支）。",
         "2. **入队到终审暂停耗时**：每案从 HTTP `start` 响应确认入队完成（宿主机单调时钟）到首次轮询观测到上述暂停终态的间隔，"
-        f"轮询间隔 `{env.get('pipeline_poll_seconds')}`s（含最大约一个轮询周期的观测粒度误差）。",
-        "3. **HTTP 429 区分两类**：① 应用层 API HTTP 429 = 压测客户端对 API 发起请求实际收到的 HTTP 429（本测试业务请求仅为 `/workbench/cases/start` 投递）；"
-        "② 模型网关 429 = worker 进程 httpx 访问日志中 `/chat/completions`（或 `/messages`）返回 HTTP 429 的响应次数，"
-        "分母为 worker 日志中观测到的 chat HTTP 响应总数（`OpenAICompatibleClient` 单次逻辑调用遇 429 最多退避重试 3 次后才切兜底，"
-        "因此模型 HTTP 429 次数 ≠ 失败案件数，另统计 `primary_429_exhausted_events` 主网关重试耗尽触发兜底次数）。",
-        "4. **队列口径**：`queue_peak_length` 为 Redis broker 就绪队列 `LLEN default` 峰值（不含已被 worker 预取/消费的未确认消息）；"
-        "同时记录 `unacked_in_flight_peak`（`HLEN unacked` 已投递未确认消息峰值）与 `broker_queue_clear_seconds`（自档内首次投递起至全部投递完成后 `LLEN default` 首次归零的秒数）。"
-        f"档位间预取倍数为 `{env.get('celery_prefetch_multiplier')}`，报告同时给出 `all_tasks_settled_seconds`（全部案到达终态/超时的墙钟时间）避免仅用队列长度判断吞吐。",
+        f"轮询间隔 `{env.get('pipeline_poll_seconds')}`s（含最大约一个轮询周期的观测粒度误差）；P50/P95 只在实际到达终审暂停的案件上计算（见“时延样本数”列）。",
+        "3. **HTTP 429 区分两类**：① 应用层 API HTTP 429 = 压测客户端对 API 发起请求实际收到的 HTTP 429（本测试业务请求仅为 `/workbench/cases/start` 投递，占比分母为 API 总请求数）；"
+        "② 模型网关 429 = worker 进程 httpx 访问日志中 `/chat/completions`（或 `/messages`）返回 HTTP 429 的响应次数，分母为 worker 日志中观测到的 chat HTTP 响应总数。"
+        "`OpenAICompatibleClient` 单次逻辑调用遇 429/502/503/504 最多退避重试 3 次，主网关非 429 失败（如推理模型偶发空正文 ValueError 或超时）也会触发兜底："
+        "本次并发 4 档 `LLM fallback 次数=1` 但模型 HTTP 429 为 0，即属非 429 主网关失败后由 `u2-flash` 兜底成功，脚本另记录 `primary_fallback_trigger_count` 与 `primary_429_exhausted_events`。",
+        "4. **队列口径**：`queue_peak_length` 为 Redis broker 就绪队列 `LLEN default` 峰值（不含已被 worker 拉取的未确认消息）；"
+        "同时记录 `unacked_in_flight_peak`（`HLEN unacked` 已投递未确认消息峰值）与 `broker_queue_clear_seconds`（自档内首次投递起至 `LLEN default` 归零的秒数）。"
+        f"档位预取倍数 `CELERY_PREFETCH_MULTIPLIER={env.get('celery_prefetch_multiplier')}`：在 concurrency=8 时 8 个任务被 8 个 worker 槽位立即全部拉走（`unacked` 峰值 8、`LLEN` 峰值 0、队列 1.01s 即清空），"
+        "说明背压不在 broker 堆积而在 LLM 执行段；因此必须结合 `all_tasks_settled_seconds`（全部案到达终态的墙钟）与成功率共同定容。",
         "5. **容器隔离与清理**：本测试使用独立 compose project 与全新临时数据卷，与宿主机任何既有容器/数据卷隔离；"
         f"测试结束后已执行清理：`docker_compose_down_done={result.get('cleanup', {}).get('down_done')}`，"
         f"临时目录已删除：`{result.get('cleanup', {}).get('temp_dir_removed')}`，残留容器数：`{result.get('cleanup', {}).get('remaining_containers')}`。",
         "",
-        "## 3. 诚实边界与生产含义",
+        "## 3. 实测现象解读（由上方 JSON 数据动态生成，不美化成功率）",
+        "",
+        "- **分档成功率与结局分布**："
+        + "；".join(
+            f"并发 {t['worker_concurrency']} 成功率 {t['reached_lawyer_desk_rate_pct']}%（{t['reached_lawyer_desk_count']}/{t['submitted_count']}），"
+            f"结局 `{t['outcome_counts']}`"
+            for t in result.get("tiers", [])
+        )
+        + "。未到达 `lawyer_desk` 的案件进入降级/其他终态（`degraded_to_human` 对应流程降级转人工、案件标记 `blocked`），未计入已暂停时延样本。",
+        "- **高并发档 P50/P95 严禁脱离样本数解读为“加速”**："
+        + "；".join(
+            f"并发 {t['worker_concurrency']} P50={t['enqueue_to_pause_p50_s']}s / P95={t['enqueue_to_pause_p95_s']}s"
+            f"（仅 {t.get('enqueue_to_pause_samples')} 个到达样本，落定总耗时 {t['all_tasks_settled_seconds']}s，"
+            f"折算到达终审吞吐 {t['cases_per_hour_reached_desk']} 案/小时）"
+            for t in result.get("tiers", [])
+        )
+        + "。当高并发档到达率下降时，P50/P95 只反映幸存到达案件的子集分布，定容必须同时看到达率与总落定时间。",
+        "- **降级具体原因字段的可观测性边界（如实披露）**：脚本归档了每案终态 `outcome`、模型网关 HTTP 状态分布与 `LlmUsageRecord` 汇总，"
+        "但未把每案 LangGraph checkpoint 的 `degrade_reason`/`errors` 文本持久化导出（临时库随测试结束销毁），因此**不臆测具体卡在哪一条门禁子项**。"
+        "后续 R4-03 正式验收建议将每案 `degrade_reason` 加入 `pg_crosscheck` 落盘字段。",
+        "- **模型 HTTP 429 观测值**：各档 chat HTTP 响应分布为 "
+        + "；".join(
+            f"并发 {t['worker_concurrency']} 观测到 {t['model_http_stats'].get('chat_http_responses_total', 0)} 个 chat 响应、"
+            f"HTTP 429={t['model_gateway_429_count']}、HTTP 状态分布 `{t['model_http_stats'].get('chat_http_status_counts')}`、"
+            f"主网关兜底触发 `{t['model_http_stats'].get('primary_fallback_trigger_count', 0)}` 次"
+            for t in result.get("tiers", [])
+        )
+        + "。真实 16 Agent 管道内 HIGH 档 `u2` 调用被检索/草稿等中间节点自然错峰，可能不形成瞬时齐射；这与“单模型并发齐射基准测试”的 429 触发条件不同，"
+        "生产若批量整点同步唤醒仍可能触发网关 429，需保留队列削峰与网关限流。",
+        "",
+        "## 4. 诚实边界",
         "",
         f"- 本报告全部数据来自真实 LLM + 真实向量接口与真实 HTTP/Celery/PG/Redis，但运行环境为 **{PIPELINE_SCOPE_DISCLAIMER}**（CPU/内存 cgroup 限额模拟，"
-        "非客户正式 Linux 4C8G 服务器，亦非 100 案件/日生产验收）。",
+        "非客户正式 Linux 4C8G 服务器，亦非 100 案件/日生产验收；生产仍需按 DS-07/D2/D3 完成目标机实测）。",
         "- 每档样本量为有限合成案件（非真实授权案卷），案件只推进到律师终审暂停、不执行律师批准与正式交付；成功率不代表法律内容准确率。",
-        "- `u2`（HIGH 档）为重度推理模型，官方安全并发基线约为 ≤4；worker concurrency=8 档若出现模型网关 429、重试退避与 fallback 放大，属于本次压测预期观测现象。",
     ]
     return "\n".join(lines) + "\n"
 

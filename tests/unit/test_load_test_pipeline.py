@@ -205,7 +205,7 @@ def test_render_pipeline_markdown_has_mandatory_scope_label(tmp_path) -> None:
     md = render_pipeline_markdown(res)
     assert PIPELINE_SCOPE_DISCLAIMER in md
     assert "非正式生产验收" in md
-    assert "| 2 | 1 | 1 | 1 | 100.0%" in md
+    assert "| 2 | 1 | 1 | 1 | 100.0% | 95.0 | 95.0 | 1 |" in md
 
 
 def test_read_dotenv_and_secret_redaction(tmp_path) -> None:

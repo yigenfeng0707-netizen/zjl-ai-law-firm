@@ -1,0 +1,634 @@
+{
+  "mode": "pipeline",
+  "scope_disclaimer": "本机 4C8G 限容器模拟，非正式生产验收",
+  "verdict_scope": "本机 4C8G 限容器模拟，非正式生产验收",
+  "date": "2026-12-29T12:43:43+0800",
+  "commit_sha": "6bbdccb073802fb47807fa5ab0bd68d96fd61792",
+  "worktree_clean": true,
+  "pipeline_cases_per_tier": 8,
+  "pipeline_accounts": 8,
+  "tier_timeout_s": 1500.0,
+  "environment": {
+    "docker_server_version": "29.10.2",
+    "host_ncpu": 18,
+    "docker_mem_gib": 7.62,
+    "llm_low_model": "u2-flash",
+    "llm_mid_model": "u2-med",
+    "llm_high_model": "u2",
+    "llm_fallback_model": "u2-flash",
+    "llm_base_host": "maas-api.unisound.com",
+    "llm_embed_model": "BAAI/bge-m3",
+    "llm_embed_host": "api.siliconflow.cn",
+    "celery_prefetch_multiplier": 1,
+    "llm_timeout_seconds": 120.0,
+    "rate_limit_per_minute": 120,
+    "pipeline_poll_seconds": 2.0,
+    "api_image": "zjl-api:latest",
+    "resource_limits_planned": {
+      "cpus_per_service": {
+        "postgres": 1.0,
+        "redis": 0.25,
+        "minio": 0.25,
+        "api": 0.75,
+        "worker": 1.75
+      },
+      "mem_limit_per_service": {
+        "postgres": "1536m",
+        "redis": "256m",
+        "minio": "512m",
+        "api": "1024m",
+        "worker": "4864m"
+      },
+      "total_cpus": 4.0,
+      "total_mem_mib": 8192
+    },
+    "docker_vm_ncpu": 18,
+    "resource_limits_actual": {
+      "containers": [
+        {
+          "service": "api",
+          "cpus": 0.75,
+          "mem_mib": 1024.0
+        },
+        {
+          "service": "minio",
+          "cpus": 0.25,
+          "mem_mib": 512.0
+        },
+        {
+          "service": "postgres",
+          "cpus": 1.0,
+          "mem_mib": 1536.0
+        },
+        {
+          "service": "redis",
+          "cpus": 0.25,
+          "mem_mib": 256.0
+        },
+        {
+          "service": "worker",
+          "cpus": 1.75,
+          "mem_mib": 4864.0
+        }
+      ],
+      "total_cpus": 4.0,
+      "total_mem_mib": 8192.0
+    }
+  },
+  "tiers": [
+    {
+      "worker_concurrency": 2,
+      "worker_prefetch_multiplier": 1,
+      "submitted_count": 8,
+      "http_accepted_count": 8,
+      "reached_lawyer_desk_count": 7,
+      "reached_lawyer_desk_rate_pct": 87.5,
+      "reached_over_http_accepted_pct": 87.5,
+      "enqueue_to_pause_p50_s": 346.56,
+      "enqueue_to_pause_p95_s": 501.23,
+      "enqueue_to_pause_p50_ms": 346560.0,
+      "enqueue_to_pause_p95_ms": 501230.0,
+      "enqueue_to_pause_samples": 7,
+      "enqueue_latency_http_p50_ms": 1195.91,
+      "enqueue_latency_http_p95_ms": 1276.5,
+      "api_http_429_count": 0,
+      "api_http_429_rate_pct": 0.0,
+      "start_api_http_429_count": 0,
+      "start_api_http_429_rate_pct": 0.0,
+      "http_429_count": 0,
+      "http_429_rate_pct": 0.0,
+      "model_gateway_429_count": 0,
+      "model_gateway_429_rate_pct": 0.0,
+      "model_gateway_429_per_100_cases": 0.0,
+      "model_http_stats": {
+        "chat_http_responses_total": 61,
+        "chat_http_429_count": 0,
+        "chat_http_429_rate_pct": 0.0,
+        "chat_http_status_counts": {
+          "200": 61
+        },
+        "embed_http_responses_total": 8,
+        "embed_http_429_count": 0,
+        "other_http_status_counts": {},
+        "primary_fallback_trigger_count": 0,
+        "primary_429_exhausted_events": 0,
+        "fallback_failed_count": 0
+      },
+      "queue_peak_length": 6,
+      "broker_queue_llen_peak": 6,
+      "unacked_in_flight_peak": 2,
+      "broker_queue_clear_seconds": 369.95,
+      "all_tasks_settled_seconds": 502.56,
+      "tier_timeout_hit": false,
+      "cases_per_hour_reached_desk": 50.14,
+      "outcome_counts": {
+        "awaiting_lawyer_review": 7,
+        "degraded_to_human": 1
+      },
+      "pg_crosscheck": {
+        "case_ids_queried": 8,
+        "lawyer_desk_agent_success_cases": 7,
+        "llm_usage_records": 61,
+        "llm_mock_count": 0,
+        "llm_fallback_count": 0,
+        "llm_total_tokens": 163890,
+        "celery_reached_matches_pg_agentrun": true
+      },
+      "cases": [
+        {
+          "index": 0,
+          "case_id": "case_d794b508888d4cae9c28b8412c77b018",
+          "task_id": "1eedbe06-e0c4-4538-a8ff-c31827a317a4",
+          "http_status": 200,
+          "enqueue_to_pause_s": 469.08,
+          "reached_desk": true,
+          "outcome": "awaiting_lawyer_review",
+          "celery_status": "SUCCESS"
+        },
+        {
+          "index": 1,
+          "case_id": "case_2a63ca7c049c41b8b3f9b2df2d195016",
+          "task_id": "579d8b5c-7d02-48f4-bc61-d82ae311b7b0",
+          "http_status": 200,
+          "enqueue_to_pause_s": 346.56,
+          "reached_desk": true,
+          "outcome": "awaiting_lawyer_review",
+          "celery_status": "SUCCESS"
+        },
+        {
+          "index": 2,
+          "case_id": "case_ceadbcac3615456d8a41e0aa86edfba6",
+          "task_id": "7f5e1acd-72a0-4014-b9f6-c9aaad8f7965",
+          "http_status": 200,
+          "enqueue_to_pause_s": 195.91,
+          "reached_desk": true,
+          "outcome": "awaiting_lawyer_review",
+          "celery_status": "SUCCESS"
+        },
+        {
+          "index": 3,
+          "case_id": "case_b02cf52ef58744138d862394458a1675",
+          "task_id": "391e2b5e-39e9-463e-88c5-96899a21d10a",
+          "http_status": 200,
+          "enqueue_to_pause_s": 501.23,
+          "reached_desk": true,
+          "outcome": "awaiting_lawyer_review",
+          "celery_status": "SUCCESS"
+        },
+        {
+          "index": 4,
+          "case_id": "case_c102f5e3e092438c87a12167121df718",
+          "task_id": "989336af-3952-4697-9719-469d9f856c02",
+          "http_status": 200,
+          "enqueue_to_pause_s": null,
+          "reached_desk": false,
+          "outcome": "degraded_to_human",
+          "celery_status": "SUCCESS"
+        },
+        {
+          "index": 5,
+          "case_id": "case_63ec9e8832b944699c289a32c92c3438",
+          "task_id": "3dc866c6-b078-4af1-acd7-7b699528e744",
+          "http_status": 200,
+          "enqueue_to_pause_s": 101.43,
+          "reached_desk": true,
+          "outcome": "awaiting_lawyer_review",
+          "celery_status": "SUCCESS"
+        },
+        {
+          "index": 6,
+          "case_id": "case_f7e95cd1855e4686af268d93083bbb9a",
+          "task_id": "64ce9b18-9640-44ac-af0b-6402f5f949e4",
+          "http_status": 200,
+          "enqueue_to_pause_s": 368.71,
+          "reached_desk": true,
+          "outcome": "awaiting_lawyer_review",
+          "celery_status": "SUCCESS"
+        },
+        {
+          "index": 7,
+          "case_id": "case_52546501412b48eab813c599a7a79b38",
+          "task_id": "d48af956-dbb6-42f7-b96e-28f91b9a57b1",
+          "http_status": 200,
+          "enqueue_to_pause_s": 105.44,
+          "reached_desk": true,
+          "outcome": "awaiting_lawyer_review",
+          "celery_status": "SUCCESS"
+        }
+      ],
+      "tier_started_utc": "2026-12-29T04:45:26Z",
+      "submit_burst_wall_seconds": 2.029,
+      "resource_limits_actual": {
+        "containers": [
+          {
+            "service": "api",
+            "cpus": 0.75,
+            "mem_mib": 1024.0
+          },
+          {
+            "service": "minio",
+            "cpus": 0.25,
+            "mem_mib": 512.0
+          },
+          {
+            "service": "postgres",
+            "cpus": 1.0,
+            "mem_mib": 1536.0
+          },
+          {
+            "service": "redis",
+            "cpus": 0.25,
+            "mem_mib": 256.0
+          },
+          {
+            "service": "worker",
+            "cpus": 1.75,
+            "mem_mib": 4864.0
+          }
+        ],
+        "total_cpus": 4.0,
+        "total_mem_mib": 8192.0
+      }
+    },
+    {
+      "worker_concurrency": 4,
+      "worker_prefetch_multiplier": 1,
+      "submitted_count": 8,
+      "http_accepted_count": 8,
+      "reached_lawyer_desk_count": 5,
+      "reached_lawyer_desk_rate_pct": 62.5,
+      "reached_over_http_accepted_pct": 62.5,
+      "enqueue_to_pause_p50_s": 213.65,
+      "enqueue_to_pause_p95_s": 255.82,
+      "enqueue_to_pause_p50_ms": 213650.0,
+      "enqueue_to_pause_p95_ms": 255820.0,
+      "enqueue_to_pause_samples": 5,
+      "enqueue_latency_http_p50_ms": 420.37,
+      "enqueue_latency_http_p95_ms": 478.51,
+      "api_http_429_count": 0,
+      "api_http_429_rate_pct": 0.0,
+      "start_api_http_429_count": 0,
+      "start_api_http_429_rate_pct": 0.0,
+      "http_429_count": 0,
+      "http_429_rate_pct": 0.0,
+      "model_gateway_429_count": 0,
+      "model_gateway_429_rate_pct": 0.0,
+      "model_gateway_429_per_100_cases": 0.0,
+      "model_http_stats": {
+        "chat_http_responses_total": 62,
+        "chat_http_429_count": 0,
+        "chat_http_429_rate_pct": 0.0,
+        "chat_http_status_counts": {
+          "200": 62
+        },
+        "embed_http_responses_total": 8,
+        "embed_http_429_count": 0,
+        "other_http_status_counts": {},
+        "primary_fallback_trigger_count": 1,
+        "primary_429_exhausted_events": 0,
+        "fallback_failed_count": 0
+      },
+      "queue_peak_length": 4,
+      "broker_queue_llen_peak": 4,
+      "unacked_in_flight_peak": 4,
+      "broker_queue_clear_seconds": 163.81,
+      "all_tasks_settled_seconds": 418.61,
+      "tier_timeout_hit": false,
+      "cases_per_hour_reached_desk": 43.0,
+      "outcome_counts": {
+        "awaiting_lawyer_review": 5,
+        "degraded_to_human": 3
+      },
+      "pg_crosscheck": {
+        "case_ids_queried": 8,
+        "lawyer_desk_agent_success_cases": 5,
+        "llm_usage_records": 62,
+        "llm_mock_count": 0,
+        "llm_fallback_count": 1,
+        "llm_total_tokens": 162058,
+        "celery_reached_matches_pg_agentrun": true
+      },
+      "cases": [
+        {
+          "index": 0,
+          "case_id": "case_18f0283cb0b94dadbad5a79fcf7a27b1",
+          "task_id": "afa1927f-16a5-4ee2-9689-95be5b1a6956",
+          "http_status": 200,
+          "enqueue_to_pause_s": 83.0,
+          "reached_desk": true,
+          "outcome": "awaiting_lawyer_review",
+          "celery_status": "SUCCESS"
+        },
+        {
+          "index": 1,
+          "case_id": "case_1deddc421492407ea3914c9ec7a825d2",
+          "task_id": "c0b7aedb-4acb-4a79-95ee-0fa662afaff7",
+          "http_status": 200,
+          "enqueue_to_pause_s": 255.82,
+          "reached_desk": true,
+          "outcome": "awaiting_lawyer_review",
+          "celery_status": "SUCCESS"
+        },
+        {
+          "index": 2,
+          "case_id": "case_4068c4592bcb4cf8a60a859a215ebed8",
+          "task_id": "d33830c2-1133-4232-911a-7e859a92609f",
+          "http_status": 200,
+          "enqueue_to_pause_s": null,
+          "reached_desk": false,
+          "outcome": "degraded_to_human",
+          "celery_status": "SUCCESS"
+        },
+        {
+          "index": 3,
+          "case_id": "case_9ec0145da53e40a2b4e15028e091d239",
+          "task_id": "15f873fe-54b3-4258-83b9-28a3859b48cd",
+          "http_status": 200,
+          "enqueue_to_pause_s": 151.29,
+          "reached_desk": true,
+          "outcome": "awaiting_lawyer_review",
+          "celery_status": "SUCCESS"
+        },
+        {
+          "index": 4,
+          "case_id": "case_f462534347434a02a022c1ac56e8e5b5",
+          "task_id": "b80a2f9b-4a35-42eb-9c07-e156285f2e5f",
+          "http_status": 200,
+          "enqueue_to_pause_s": null,
+          "reached_desk": false,
+          "outcome": "degraded_to_human",
+          "celery_status": "SUCCESS"
+        },
+        {
+          "index": 5,
+          "case_id": "case_18332adc21e240b190eca157fd778bac",
+          "task_id": "68cd5d56-ec1a-4f64-bda8-ebe85634450c",
+          "http_status": 200,
+          "enqueue_to_pause_s": 229.65,
+          "reached_desk": true,
+          "outcome": "awaiting_lawyer_review",
+          "celery_status": "SUCCESS"
+        },
+        {
+          "index": 6,
+          "case_id": "case_d1574a9c99dc44c88d241984b47d1261",
+          "task_id": "c1d73551-c368-4597-852a-8f218698540e",
+          "http_status": 200,
+          "enqueue_to_pause_s": 213.65,
+          "reached_desk": true,
+          "outcome": "awaiting_lawyer_review",
+          "celery_status": "SUCCESS"
+        },
+        {
+          "index": 7,
+          "case_id": "case_85577a6098eb4f5eaf592223cea1dc2c",
+          "task_id": "3feb6e33-3c26-432b-82c0-a2b272bd6536",
+          "http_status": 200,
+          "enqueue_to_pause_s": null,
+          "reached_desk": false,
+          "outcome": "degraded_to_human",
+          "celery_status": "SUCCESS"
+        }
+      ],
+      "tier_started_utc": "2026-12-29T04:54:10Z",
+      "submit_burst_wall_seconds": 1.019,
+      "resource_limits_actual": {
+        "containers": [
+          {
+            "service": "api",
+            "cpus": 0.75,
+            "mem_mib": 1024.0
+          },
+          {
+            "service": "minio",
+            "cpus": 0.25,
+            "mem_mib": 512.0
+          },
+          {
+            "service": "postgres",
+            "cpus": 1.0,
+            "mem_mib": 1536.0
+          },
+          {
+            "service": "redis",
+            "cpus": 0.25,
+            "mem_mib": 256.0
+          },
+          {
+            "service": "worker",
+            "cpus": 1.75,
+            "mem_mib": 4864.0
+          }
+        ],
+        "total_cpus": 4.0,
+        "total_mem_mib": 8192.0
+      }
+    },
+    {
+      "worker_concurrency": 8,
+      "worker_prefetch_multiplier": 1,
+      "submitted_count": 8,
+      "http_accepted_count": 8,
+      "reached_lawyer_desk_count": 4,
+      "reached_lawyer_desk_rate_pct": 50.0,
+      "reached_over_http_accepted_pct": 50.0,
+      "enqueue_to_pause_p50_s": 109.06,
+      "enqueue_to_pause_p95_s": 165.18,
+      "enqueue_to_pause_p50_ms": 109060.0,
+      "enqueue_to_pause_p95_ms": 165180.0,
+      "enqueue_to_pause_samples": 4,
+      "enqueue_latency_http_p50_ms": 358.67,
+      "enqueue_latency_http_p95_ms": 370.15,
+      "api_http_429_count": 0,
+      "api_http_429_rate_pct": 0.0,
+      "start_api_http_429_count": 0,
+      "start_api_http_429_rate_pct": 0.0,
+      "http_429_count": 0,
+      "http_429_rate_pct": 0.0,
+      "model_gateway_429_count": 0,
+      "model_gateway_429_rate_pct": 0.0,
+      "model_gateway_429_per_100_cases": 0.0,
+      "model_http_stats": {
+        "chat_http_responses_total": 64,
+        "chat_http_429_count": 0,
+        "chat_http_429_rate_pct": 0.0,
+        "chat_http_status_counts": {
+          "200": 64
+        },
+        "embed_http_responses_total": 8,
+        "embed_http_429_count": 0,
+        "other_http_status_counts": {},
+        "primary_fallback_trigger_count": 0,
+        "primary_429_exhausted_events": 0,
+        "fallback_failed_count": 0
+      },
+      "queue_peak_length": 0,
+      "broker_queue_llen_peak": 0,
+      "unacked_in_flight_peak": 8,
+      "broker_queue_clear_seconds": 1.01,
+      "all_tasks_settled_seconds": 191.67,
+      "tier_timeout_hit": false,
+      "cases_per_hour_reached_desk": 75.13,
+      "outcome_counts": {
+        "degraded_to_human": 4,
+        "awaiting_lawyer_review": 4
+      },
+      "pg_crosscheck": {
+        "case_ids_queried": 8,
+        "lawyer_desk_agent_success_cases": 4,
+        "llm_usage_records": 64,
+        "llm_mock_count": 0,
+        "llm_fallback_count": 0,
+        "llm_total_tokens": 156415,
+        "celery_reached_matches_pg_agentrun": true
+      },
+      "cases": [
+        {
+          "index": 0,
+          "case_id": "case_93481185b92a44949d9d9d4560405b5a",
+          "task_id": "b6ed8709-0814-4b18-9c92-c099fa8d466c",
+          "http_status": 200,
+          "enqueue_to_pause_s": null,
+          "reached_desk": false,
+          "outcome": "degraded_to_human",
+          "celery_status": "SUCCESS"
+        },
+        {
+          "index": 1,
+          "case_id": "case_d3570ecee311494ea011c85c6428b8c1",
+          "task_id": "45e0453f-123e-4f97-90c8-c3acb6e33642",
+          "http_status": 200,
+          "enqueue_to_pause_s": 109.06,
+          "reached_desk": true,
+          "outcome": "awaiting_lawyer_review",
+          "celery_status": "SUCCESS"
+        },
+        {
+          "index": 2,
+          "case_id": "case_0e07f14b6d304c55bff65640986010df",
+          "task_id": "6fb2502f-a01c-4d53-839f-3f0bbd7c1afa",
+          "http_status": 200,
+          "enqueue_to_pause_s": null,
+          "reached_desk": false,
+          "outcome": "degraded_to_human",
+          "celery_status": "SUCCESS"
+        },
+        {
+          "index": 3,
+          "case_id": "case_eeed3c5de08249699b43a36532a47adc",
+          "task_id": "140b41ac-b0c5-47aa-acca-96bfe5e154a9",
+          "http_status": 200,
+          "enqueue_to_pause_s": 165.18,
+          "reached_desk": true,
+          "outcome": "awaiting_lawyer_review",
+          "celery_status": "SUCCESS"
+        },
+        {
+          "index": 4,
+          "case_id": "case_839fc290124e4817ad262f30d8d84ced",
+          "task_id": "fb6799db-3351-4060-a973-557e8e4d439c",
+          "http_status": 200,
+          "enqueue_to_pause_s": null,
+          "reached_desk": false,
+          "outcome": "degraded_to_human",
+          "celery_status": "SUCCESS"
+        },
+        {
+          "index": 5,
+          "case_id": "case_e5e9825a621a4aae975c869203675edb",
+          "task_id": "042bfe32-0995-4e44-a6f8-a1b6ed126c9b",
+          "http_status": 200,
+          "enqueue_to_pause_s": 104.96,
+          "reached_desk": true,
+          "outcome": "awaiting_lawyer_review",
+          "celery_status": "SUCCESS"
+        },
+        {
+          "index": 6,
+          "case_id": "case_f75a2d24852b4a0b8ca091732335cca0",
+          "task_id": "24401e9d-c050-4945-92be-e46995ae88f0",
+          "http_status": 200,
+          "enqueue_to_pause_s": 119.0,
+          "reached_desk": true,
+          "outcome": "awaiting_lawyer_review",
+          "celery_status": "SUCCESS"
+        },
+        {
+          "index": 7,
+          "case_id": "case_c59f7e0f816d4a498c370f00a8bc75a9",
+          "task_id": "e5903b5c-645c-4c45-9ec8-bfe2dbbd9d58",
+          "http_status": 200,
+          "enqueue_to_pause_s": null,
+          "reached_desk": false,
+          "outcome": "degraded_to_human",
+          "celery_status": "SUCCESS"
+        }
+      ],
+      "tier_started_utc": "2026-12-29T05:01:27Z",
+      "submit_burst_wall_seconds": 1.01,
+      "resource_limits_actual": {
+        "containers": [
+          {
+            "service": "api",
+            "cpus": 0.75,
+            "mem_mib": 1024.0
+          },
+          {
+            "service": "minio",
+            "cpus": 0.25,
+            "mem_mib": 512.0
+          },
+          {
+            "service": "postgres",
+            "cpus": 1.0,
+            "mem_mib": 1536.0
+          },
+          {
+            "service": "redis",
+            "cpus": 0.25,
+            "mem_mib": 256.0
+          },
+          {
+            "service": "worker",
+            "cpus": 1.75,
+            "mem_mib": 4864.0
+          }
+        ],
+        "total_cpus": 4.0,
+        "total_mem_mib": 8192.0
+      }
+    }
+  ],
+  "seed_stats": {
+    "ok": true,
+    "accounts": 8,
+    "tenant_id": "default",
+    "seed_stats": {
+      "laws": 1119,
+      "law_versions": 130,
+      "ontology": 43,
+      "relations": 22,
+      "precedents": 52,
+      "templates": 36,
+      "risk_rules": 63,
+      "updated": 0,
+      "chunks": 1234,
+      "skipped": 0,
+      "chunks_rebuilt": 1234
+    },
+    "kb_chunks_in_db": 1234,
+    "embed_http_batch_calls": 150,
+    "embed_http_single_calls": 115,
+    "embed_vectors_fetched_via_http": 1234,
+    "mock_embed_fallback_count": 0,
+    "prewarm_seconds": 17.18,
+    "seed_write_seconds": 33.45
+  },
+  "login_tokens_ok": 8,
+  "cleanup": {
+    "down_done": true,
+    "temp_dir_removed": true,
+    "remaining_containers": 0,
+    "temp_dir": "C:\\Users\\52637\\AppData\\Local\\Temp\\zjl_pipe_lt_h46cq8so"
+  }
+}
