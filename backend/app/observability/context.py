@@ -6,6 +6,7 @@ from contextvars import ContextVar
 
 current_trace_id: ContextVar[str] = ContextVar("zjl_trace_id", default="")
 current_case_id: ContextVar[str] = ContextVar("zjl_case_id", default="")
+current_agent_name: ContextVar[str] = ContextVar("zjl_current_agent_name", default="")
 last_usage_id: ContextVar[str] = ContextVar("zjl_last_usage_id", default="")
 
 

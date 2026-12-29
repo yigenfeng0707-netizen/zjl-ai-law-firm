@@ -1,0 +1,211 @@
+{
+  "date": "2026-12-29",
+  "stack": "HTTP uvicorn API(18080) + Celery Worker(threads) + 临时PG16/Redis/MinIO + 硅基流动bge-m3真实向量 + 官方云知声真实LLM",
+  "models": {
+    "LOW": "u2-flash",
+    "MID": "u2-med",
+    "HIGH": "u2",
+    "embed": "BAAI/bge-m3 (SiliconFlow)"
+  },
+  "seed_with_batch_prefetch": {
+    "total_wall_s": 71.74,
+    "prefetch_wall_s": 16.66,
+    "seed_db_write_s": 53.73,
+    "api_calls": {
+      "batch": 35,
+      "single": 115
+    },
+    "unique_vectors_cached": 1234,
+    "lawyer_username": "lawyer_full",
+    "lawyer_id": "usr_362c3e94a517400289a25aa4fd2403b5"
+  },
+  "initial_phase": {
+    "wall_seconds": 110.39,
+    "case_id": "case_825833117607477ebadb05f302e84bf3",
+    "agents_at_pause": [
+      "ConflictAgent",
+      "DraftAgent",
+      "FactAgent",
+      "GovernanceAgent",
+      "IntakeAgent",
+      "LawyerDeskAgent",
+      "OntologyAgent",
+      "QAGateAgent",
+      "RedTeamAgent",
+      "ResearchAgent",
+      "RiskAgent",
+      "TriageAgent"
+    ],
+    "pending_review_notifications": 1,
+    "not_delivered_before_approval": true
+  },
+  "approval_resume_phase": {
+    "http_status": 200,
+    "wall_seconds": 2.33,
+    "response": {
+      "case_id": "case_825833117607477ebadb05f302e84bf3",
+      "action": "approved",
+      "delivered": true,
+      "delivery_id": "dlv_b6f705d50de243c984539e0e448e3866",
+      "case_status": "delivered",
+      "agents_done": [
+        "IntakeAgent",
+        "ConflictAgent",
+        "TriageAgent",
+        "FactAgent",
+        "OntologyAgent",
+        "ResearchAgent",
+        "GovernanceAgent",
+        "RiskAgent",
+        "DraftAgent",
+        "RedTeamAgent",
+        "QAGateAgent",
+        "LawyerDeskAgent",
+        "DeliveryAgent",
+        "CaseOpsAgent",
+        "FinanceAgent",
+        "LearningAgent"
+      ],
+      "followup_id": "fup_5790f794cdbe4e1193a578c5ec75ec0f"
+    },
+    "case_status_in_db_after": "delivered",
+    "agent_runs_final": [
+      {
+        "agent_name": "IntakeAgent",
+        "status": "success",
+        "duration_ms": 3527
+      },
+      {
+        "agent_name": "ConflictAgent",
+        "status": "success",
+        "duration_ms": 49
+      },
+      {
+        "agent_name": "TriageAgent",
+        "status": "success",
+        "duration_ms": 1
+      },
+      {
+        "agent_name": "FactAgent",
+        "status": "success",
+        "duration_ms": 6072
+      },
+      {
+        "agent_name": "OntologyAgent",
+        "status": "success",
+        "duration_ms": 23763
+      },
+      {
+        "agent_name": "ResearchAgent",
+        "status": "success",
+        "duration_ms": 5566
+      },
+      {
+        "agent_name": "GovernanceAgent",
+        "status": "success",
+        "duration_ms": 0
+      },
+      {
+        "agent_name": "RiskAgent",
+        "status": "success",
+        "duration_ms": 19655
+      },
+      {
+        "agent_name": "DraftAgent",
+        "status": "success",
+        "duration_ms": 8546
+      },
+      {
+        "agent_name": "RedTeamAgent",
+        "status": "success",
+        "duration_ms": 28532
+      },
+      {
+        "agent_name": "QAGateAgent",
+        "status": "success",
+        "duration_ms": 15
+      },
+      {
+        "agent_name": "LawyerDeskAgent",
+        "status": "success",
+        "duration_ms": 0
+      },
+      {
+        "agent_name": "LawyerDeskAgent",
+        "status": "success",
+        "duration_ms": 0
+      },
+      {
+        "agent_name": "DeliveryAgent",
+        "status": "success",
+        "duration_ms": 0
+      },
+      {
+        "agent_name": "CaseOpsAgent",
+        "status": "success",
+        "duration_ms": 14
+      },
+      {
+        "agent_name": "FinanceAgent",
+        "status": "success",
+        "duration_ms": 9
+      },
+      {
+        "agent_name": "LearningAgent",
+        "status": "success",
+        "duration_ms": 479
+      }
+    ]
+  },
+  "llm_usage_with_agent_attribution": {
+    "llm_calls": 7,
+    "mock_calls": 0,
+    "fallback_calls": 0,
+    "missing_agent_name_count": 0,
+    "total_tokens": 16700,
+    "cost_cny_estimated": 0.1941,
+    "by_agent_name": {
+      "IntakeAgent": {
+        "calls": 1,
+        "total_tokens": 567
+      },
+      "FactAgent": {
+        "calls": 1,
+        "total_tokens": 1102
+      },
+      "OntologyAgent": {
+        "calls": 1,
+        "total_tokens": 4194
+      },
+      "ResearchAgent": {
+        "calls": 1,
+        "total_tokens": 1429
+      },
+      "RiskAgent": {
+        "calls": 1,
+        "total_tokens": 2784
+      },
+      "DraftAgent": {
+        "calls": 1,
+        "total_tokens": 2271
+      },
+      "RedTeamAgent": {
+        "calls": 1,
+        "total_tokens": 4353
+      }
+    }
+  },
+  "audit_chain_verify": {
+    "full": [
+      true,
+      4,
+      []
+    ],
+    "incremental": [
+      true,
+      2,
+      []
+    ]
+  },
+  "audit_incremental_anchor_id": 2
+}

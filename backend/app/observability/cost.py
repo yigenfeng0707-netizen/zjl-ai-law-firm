@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.core.utils import DomainError
 from backend.app.models import LlmUsageRecord, OpsAlertEvent
-from backend.app.observability.context import current_case_id, current_trace_id, last_usage_id
+from backend.app.observability.context import current_agent_name, current_case_id, current_trace_id, last_usage_id
 
 logger = structlog.get_logger(__name__)
 
@@ -77,7 +77,7 @@ def record_llm_usage(
         case_id=case_id if case_id is not None else (current_case_id.get() or None),
         trace_id=trace_id if trace_id is not None else (current_trace_id.get() or None),
         tenant_id=eff_tid,
-        agent_name=agent_name,
+        agent_name=agent_name if agent_name is not None else (current_agent_name.get() or None),
         model=(model or "unknown")[:64],
         tier=(tier or "mid")[:32],
         prompt_tokens=int(prompt_tokens or 0),

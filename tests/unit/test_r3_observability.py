@@ -214,6 +214,82 @@ class TestCostAndBudget:
         finally:
             db.close()
 
+    def test_agent_name_context_attribution_and_reset(self):
+        from backend.app.core.config import get_settings
+        from backend.app.observability.context import current_agent_name, current_trace_id
+        from orchestrator.model_router import Complexity, ModelRouter, Sensitivity
+
+        tid = f"trc_agent_ctx_{secrets.token_hex(4)}"
+        tok_t = current_trace_id.set(tid)
+        tok_a = current_agent_name.set("FactAgent")
+        try:
+            ModelRouter(settings=get_settings(), mock=True).complete(
+                "按节点归因token", complexity=Complexity.LOW, sensitivity=Sensitivity.INTERNAL
+            )
+        finally:
+            current_agent_name.reset(tok_a)
+            current_trace_id.reset(tok_t)
+        assert current_agent_name.get() == ""
+
+        db = get_session_sync()
+        try:
+            rows = db.query(LlmUsageRecord).filter_by(trace_id=tid).all()
+            assert len(rows) == 1 and rows[0].agent_name == "FactAgent"
+        finally:
+            db.close()
+
+    def test_base_agent_execute_propagates_agent_name_on_success_and_error(self):
+        import pytest
+
+        from backend.app.agents.base import AgentContext, BaseAgent
+        from backend.app.core.config import get_settings
+        from backend.app.observability.context import current_agent_name
+        from orchestrator.model_router import Complexity, ModelRouter, Sensitivity
+
+        class ProbeAgent(BaseAgent):
+            name = "CostProbeAgent"
+            complexity = "low"
+            sensitivity = "internal"
+
+            def run(self, state, ctx):
+                ModelRouter(settings=get_settings(), mock=True).complete(
+                    "探针", complexity=Complexity.LOW, sensitivity=Sensitivity.INTERNAL
+                )
+                return {"ok": True}
+
+        class BoomAgent(ProbeAgent):
+            name = "BoomProbeAgent"
+            max_retries = 0
+
+            def run(self, state, ctx):
+                raise ValueError("boom")
+
+        tid = f"trc_agent_exec_{secrets.token_hex(4)}"
+        cid = f"case_agent_exec_{secrets.token_hex(4)}"
+        session = get_session_sync()
+        try:
+            ctx = AgentContext(case_id=cid, trace_id=tid, db=session)
+            ProbeAgent().execute({"case_id": cid}, ctx)
+            assert current_agent_name.get() == ""
+            from backend.app.core.utils import DomainError
+
+            with pytest.raises(DomainError):
+                BoomAgent().execute({"case_id": cid}, ctx)
+            assert current_agent_name.get() == ""
+        finally:
+            session.close()
+
+        db = get_session_sync()
+        try:
+            names = {
+                r.agent_name
+                for r in db.query(LlmUsageRecord).filter_by(trace_id=tid).all()
+            }
+            assert "CostProbeAgent" in names
+            assert "BoomProbeAgent" not in names  # 抛异常节点未发起 LLM 调用，但上下文已正常复位
+        finally:
+            db.close()
+
 
 class TestDrift:
     def test_drift_breaches_and_archive(self, client):

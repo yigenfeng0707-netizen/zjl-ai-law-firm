@@ -70,11 +70,12 @@ class BaseAgent:
 
     def execute(self, state: dict, ctx: AgentContext) -> dict:
         """统一入口：注入 OTel span 与上下文 trace_id/case_id（OBS-01）"""
-        from backend.app.observability.context import current_case_id, current_trace_id
+        from backend.app.observability.context import current_agent_name, current_case_id, current_trace_id
         from backend.app.observability.tracing import start_span
 
         tok_c = current_case_id.set(ctx.case_id)
         tok_t = current_trace_id.set(ctx.trace_id or "")
+        tok_a = current_agent_name.set(self.name)
         try:
             with start_span(
                 "agent.execute",
@@ -91,6 +92,7 @@ class BaseAgent:
         finally:
             current_case_id.reset(tok_c)
             current_trace_id.reset(tok_t)
+            current_agent_name.reset(tok_a)
 
     def _execute_inner(self, state: dict, ctx: AgentContext) -> dict:
         """幂等 + 超时 + 重试 + 熔断 + 审计的统一包装（禁止绕过）"""
