@@ -24,7 +24,7 @@
 | EXT-02 | 知识发布策略拍板：官方源 `published`、北大法宝源保守全部 `draft` | 业务负责人 + 律所主任 | 签字《知识发布策略确认书》（扫描件/PDF 存交付档案） | 默认执行最保守口径（官方 published / 法宝 draft），未经拍板不放宽法宝源 |
 | EXT-03 | 生产模型与向量账号、有效 key、余额与模型白名单确认 | 账号管理员 + 财务 | ① 生产拟用 key 的 `/models` 可达证明；② 指定 LOW/MID/HIGH 与 `BAAI/bge-m3` 各 1 次真实 HTTP 200 响应记录（key 打码）；③ 排除欠费/401 端点确认 | 仅启用已验证可用的云知声自研模型（`u2-flash`/`u2-med`/`u2`）+ 硅基流动 `bge-m3`；涉密模型未部署维持拒绝 |
 | EXT-04 | 异地备份对象存储（S3/OSS + rclone 凭据）与审计锚定外置目录 | 运维 + 账号管理员 | 独立 bucket 创建成功、rclone 从生产/staging 主机上传测试文件成功且与应用主机不同故障域；锚定外置目录可写 | 按 V3.0 降级方案加密 rsync 到第二台物理机/第二机房 + 月度离线磁盘（需签字确认拓扑） |
-| EXT-05 | GitHub `master` 分支保护（强制 6 项检查）与仓库 admin 权限 | 仓库管理员 | 分支保护配置导出 JSON（含 6 个 required context 名称）+ 测试分支故意失败 PR 被阻断记录 | 自托管 runner 执行 `ops/ci/gate.sh` 作为发布硬门禁（`deploy` 脚本强制校验门禁记录） |
+| EXT-05 | GitHub `master` 分支保护（强制 6 项检查）与仓库 admin 权限 | 仓库管理员 | 分支保护配置导出 JSON（含 6 个 required context 名称）+ 测试分支故意失败 PR 被阻断记录（**2026-12-29 已归档解锁**：`quality/reports/github_branch_protection.json`、`github_branch_protection_probe.json`、`github_branch_protection_d1_05_report.md`） | 自托管 runner 执行 `ops/ci/gate.sh` 作为发布硬门禁（`deploy` 脚本强制校验门禁记录） |
 | EXT-06 | 100 条真实案例数据来源授权、脱敏复核第二人及 ≥2 名执业律师双标工时 | 律所主任 + 牵头律师 | 数据使用与脱敏授权书 + 参与律师姓名/执业证号（内部存档）与标注排期表 | 保持“机器预标/合成集”口径，所有对外材料明示真实法律准确率评测进行中，严禁对外宣传达标 |
 | EXT-07 | staging/生产 HTTPS 域名证书有效、DNS 与反向代理就绪；法务合规评审人 | 运维 + 法务负责人 | 证书链与有效期检测输出（`openssl s_client` 或 HTTPS 检查截图）、法务确认参与评审的时间与签署方式 | 内网/IP+自签仅限隔离测试环境联调（不作为公网客户正式验收） |
 | EXT-08 | 三项商业决策：私有模型硬件预算、CA 电子签章合同、支付宝退款权限审核 | 老板/商务 + 财务 | 三项各自的《决策纪要》：要么批准方案+预算，要么签字确认维持既定保守降级 | 默认走保守降级并写进合同：涉密拒公域、样章 `legal_effect=false`、退款改人工线下+工单登记 |
@@ -72,10 +72,19 @@
 | `[!]` | D1-02 | **P0** | 知识发布策略正式拍板（DS-02） | EXT-02 | 签字版《知识发布策略确认书》明确“官方 published + 法宝 draft（或逐条复核后发布）”，无歧义 | 签字 PDF 归档 `deliverables/` 并在任务备注登记路径 | 0.2d 协调 | R1-03 |
 | `[!]` | D1-03 | **P0** | 生产模型与 Embedding 账号额度/白名单核验（DS-02、DS-03） | EXT-03 | 真实探测脚本输出：拟用 LOW/MID/HIGH/EMBED 模型全部 HTTP 200；探测 JSON 输出写 `mock=false`；报告确认生产配置不会包含 401/402/欠费 403 端点 | `quality/reports/prod_llm_key_probe_<date>.json`（key 全打码） | 0.5d | R1-04、R4-03 |
 | `[!]` | D1-04 | **P0** | 异地备份与审计锚定外置存储开通（DS-04、DS-05） | EXT-04 | rclone 测试上传下载远端文件 SHA256 一致；外置锚定目录与生产 DB 不在同一单机故障域 | `quality/reports/ext04_remote_storage_probe.md` | 0.5d | R1-07、R2-06 |
-| `[!]` | D1-05 | **P0** | GitHub `master` 分支保护强制 CI 6 项检查（DS-05 / OPS-04） | EXT-05 | `gh api repos/<owner>/<repo>/branches/master/protection` 返回 JSON 显示 `required_status_checks.strict=true` 且 contexts 覆盖 `lint`、`unit-test`、`security-scan`、`integration-test`、`build`、`e2e`；在独立测试分支构造失败提交，验证 PR 合并按钮/merge API 被阻断（测试完删除测试分支） | `quality/reports/github_branch_protection.json` + 阻断截图/接口日志 | 0.5d | R1-08 |
+| `[x]` | D1-05 | **P0** | GitHub `master` 分支保护强制 CI 6 项检查（DS-05 / OPS-04） | EXT-05（已解锁） | `gh api repos/<owner>/<repo>/branches/master/protection` 返回 JSON 显示 `required_status_checks.strict=true` 且 contexts 覆盖 `lint`、`unit-test`、`security-scan`、`integration-test`、`build`、`e2e`；在独立测试分支构造失败提交，验证 PR 合并按钮/merge API 被阻断（测试完删除测试分支） | `quality/reports/github_branch_protection.json` + 阻断截图/接口日志 | 0.5d | R1-08 |
 | `[!]` | D1-06 | **P0** | 真实案例来源授权与双标律师排期（DS-06） | EXT-06 | 数据授权书、匿名化第二复核人姓名/角色确认、≥2 名律师标注排期表三项齐全 | `quality/reports/ext06_data_auth_and_schedule.md`（敏感个人信息脱敏版入库） | 0.5d 协调 | R2-01、R2-02 |
 | `[!]` | D1-07 | **P1** | HTTPS 证书域名核验与法务评审排期（DS-04、DS-08） | EXT-07 | staging 与生产域名 HTTPS 握手通过、证书有效期剩余 >30 天；法务确认 PIPIA/合同/隐私政策/培训合规包评审时间 | `quality/reports/https_cert_check.json` + 法务排期确认记录 | 0.3d | R2-05、R2-07、R4-04 |
 | `[!]` | D1-08 | **P1** | 私有模型 / CA 签章 / 支付宝退款权限三项商业决策（DS-04、DS-08） | EXT-08 | 三份《决策纪要》各自明确“批准建设（附预算与计划）”或“书面确认降级”；若降级，产品文案核对与降级方案一致（无私有模型不宣称涉密可用公域替代，无 CA 不宣称签章法律效力，无退款接口不宣称自动退款） | 三份签字纪要扫描件归档路径登记 | 0.5d 协调 | R2-08、R2-10、R2-11 |
+
+#### Wave 1 已验收任务（D1-05）证据、commit 与 CI 绑定验收记录
+
+- **执行环境**：GitHub 云端仓库 `yigenfeng0707-netizen/zjl-ai-law-firm`（非 staging / 非生产主机），本机 `gh` CLI（仓库 admin 账号）+ REST API，执行时间 2026-12-29 15:05–15:20 UTC（北京时间 23:05–23:20）。
+- **配置结果**：`required_status_checks.strict=true`，6 个 required contexts（`lint`/`unit-test`/`security-scan`/`integration-test`/`build`/`e2e`，app_id 15368），`enforce_admins=true`（变更前 `strict=false`、`enforce_admins=false`），`allow_force_pushes=false`、`allow_deletions=false`。
+- **负向验证（正式）**：PR #2（测试分支 `test/d1-05-protection-block-verify`，commit `31dbadcd4aeafa775d43f2bbb2838cd608ab4264`，故意 `lint` 失败）CI run `52549360667` 结论 `failure`；merge API 两阶段均 HTTP **405**（`6 of 6 required status checks have not succeeded: 5 expected.`；`Required status check "lint" is failing.`，`mergeable_state=blocked`）；PR `closed` 且 `merged=false`；测试分支已删除（DELETE 204 / 回查 404）。
+- **事故如实披露与回滚**：首次探测 PR #1（commit `87755e3b31dba465a59624504e483423bf927d06`）发生在 `enforce_admins=false` 期间，管理员账号经 merge API 返回 200 于 `2026-12-29T15:09:56Z` 误合入 `master`（仅新增 1 行探测文件 `backend/_d105_protection_probe.py`，未触发任何生产部署）；随即开启 `enforce_admins=true`，经分支 `fix/revert-d105-probe`（commit `0f88ad811b8a90c5da2c3505240b4dfebd97100b`）发起 PR #3，CI run [`52549713302`](https://github.com/yigenfeng0707-netizen/zjl-ai-law-firm/actions/runs/52549713302) 5 项 `success` + `build` `skipped`（PR 事件按 CI 配置跳过，skipped 必要检查视为满足），`mergeStateStatus=CLEAN`，于 `2026-12-29T15:20:08Z` 合并为 `714344121c8d1c7ea684e3a8b0b4a1f77074b60e`，分支已删除；合并后 `master` 树中探测文件计数 **0**（未强推改写历史）。
+- **证据归档**：`quality/reports/github_branch_protection.json`（验收后实时配置导出）、`github_branch_protection_before_d1_05.json`、`github_branch_protection_probe.json`（`negative_pr_verified.passed=true`）、`github_branch_protection_api_log.json`、`github_branch_protection_d1_05_report.md`。
+- **遗留边界**：阻断证据为 merge API 405 + `mergeable_state=blocked` 的接口级记录（未截浏览器 UI 截图）；`strict=true` 要求 PR 分支与 `master` 同步；`build` 在 PR 上为 `skipped`，若后续改 CI 触发条件须保持 6 个 required context 名称不变；自此 `master` 变更（含文档/证据）均须走 PR + 6 项检查通过。`G1` 仍为未通过（D1-01~04、06~08 未完成）。
 
 ---
 
