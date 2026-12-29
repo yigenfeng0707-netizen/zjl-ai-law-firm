@@ -73,3 +73,14 @@
 - `D1-05`：**通过**（配置 `strict=true` + 6 contexts + `enforce_admins=true`；负向 PR #2 被 405 阻断且未合并，测试分支已清理）。
 - `EXT-05`：**已解锁**（分支保护配置导出 JSON + 失败 PR 阻断记录已归档）。
 - `G1` 外部解锁 Gate：仍为未通过（D1-01~D1-04、D1-06~D1-08 尚未全部完成）。
+
+## 6. 证据入库与 CI 绑定（含退出码）
+
+| 项 | 值 |
+|---|---|
+| 证据与 TODO 更新 commit | `d1c5e04`（PR #4，分支 `docs/d1-05-evidence`） |
+| PR #4 CI run | `52551414269`：`lint`、`security-scan`、`unit-test`、`e2e`、`integration-test` 均 `success`；`build` 为 `skipped`（PR 事件按 CI 配置跳过） |
+| PR #4 合并 commit | `971979d`（`2026-12-29T15:25:58Z` 合并，分支已删除） |
+| `master` push CI（`971979d`） | run `52552146113`：`lint`/`unit-test`/`e2e`/`security-scan`/`integration-test`/`build` 6 项全部 `success` |
+| `master` push CI（回滚合并 `7143441`） | run `52551029958`：`success`；同 commit 触发的 ModelScope Studio 部署 run `52551030113`：`success` |
+| 本地命令退出码 | `gh api .../protection` 0；`gh pr merge 3` 0；`gh pr merge 4` 0；`gh run watch 52552146113 --exit-status` 0；`git ls-tree` 探测文件计数 0 |
