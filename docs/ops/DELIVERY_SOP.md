@@ -145,9 +145,12 @@ python scripts/provision_tenant.py \
 
 ### 6.1 标准升级流程
 1. **升级前检查与备份**：确认磁盘空间 ≥10GB；执行 `bash ops/backup/backup_prod.sh` 并验证备份文件 sha256；记录当前镜像 digest（`docker inspect zjl-api --format '{{.Image}}'`）或 git tag 作为回滚锚点。
-2. **拉取/替换代码并构建**：新版交付包解压到新目录（或 CI `deploy_prod.sh` 流程），复用原 `.env`；`docker compose ... build api`。
-3. **数据库迁移**：`docker compose ... run --rm -T -e PYTHONPATH=/app api python -m alembic upgrade head`。R4 的 `0012` 迁移使用 PG11+ 元数据级默认值回填，不重写业务表行、不触发审计禁改触发器，秒级完成。
-4. **重启与冒烟**：`up -d api worker beat web` → `tenant_smoke.py` → 检查 `verify_chain`。任一失败立即进入回滚。
+2. **运行升级前只读预检脚本（R4 必做）**：在目标主机或容器内执行 `python scripts/preflight_prod_upgrade.py --api-workers <预期API进程数> --out quality/reports/preflight_prod_<日期>.json`。脚本为纯只读（不写库、不迁移），核对：Alembic 基线版本、PG `max_connections` 与连接池预算公式、`TEST_USE_FAKE_REDIS` 是否为 `"0"`（真实 Redis）、`case_no` 重号冲突、审计链现状与链尾基线锚点。
+   - 返回码：`BLOCK` 退出码 `2`（存在重号或池预算超限，**禁止继续升级**，先按报告提示处置）；`WARN`（例如历史存量审计分叉）默认退出码 `0` 但须人工记录基线锚点 `baseline_anchor.last_record_id` 后再继续；全部 PASS 退出码 `0`。
+3. **拉取/替换代码并构建**：新版交付包解压到新目录（或 CI `deploy_prod.sh` 流程），复用原 `.env`；`docker compose ... build api`。
+4. **数据库迁移**：`docker compose ... run --rm -T -e PYTHONPATH=/app api python -m alembic upgrade head`。R4 的 `0012` 迁移使用 PG11+ 元数据级默认值回填，不重写业务表行、不触发审计禁改触发器，秒级完成。
+5. **重启与升级后验收**：`up -d api worker beat web` → `tenant_smoke.py` → 执行 `python scripts/verify_prod_r4.py --base-url http://127.0.0.1:<API端口> --out quality/reports/verify_prod_r4_<日期>.json`（核对 29 表 `tenant_id NOT NULL`、复合唯一约束、默认租户、ORM 运行期过滤探针、真实 Redis 配置与审计链）。任一强制项 `FAIL` 立即进入回滚。
+   - **审计历史断点与增量验链**：若升级前预检已记录历史断点（`audit_chain_baseline=WARN`），升级后验收时同时跑严格全链与 `--after-id <预检基线last_record_id>` 增量段校验；也可通过 `GET /api/v1/audit/verify?after_id=<id>` 查询。全链历史结果如实保留，绝不以增量参数掩盖。
 
 ### 6.2 回滚规程（SLO ≤5 分钟）
 - **代码回滚（默认路径，DB 保持当前版本）**：`git checkout <上一个稳定tag>` 或使用上一版镜像 tag 重启 `api/worker/beat`（`PREBUILT_IMAGE=<旧镜像>` 或 `docker compose up -d --no-deps --force-recreate api`）。通常 30–90 秒完成。

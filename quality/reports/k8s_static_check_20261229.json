@@ -1,0 +1,36 @@
+{
+  "overall": "PASS",
+  "static_rules_passed": true,
+  "ready_for_production_apply": false,
+  "summary": {
+    "document_count": 14,
+    "workload_count": 3,
+    "pdb_count": 1,
+    "error_count": 0,
+    "warning_count": 3
+  },
+  "kinds": [
+    "ConfigMap",
+    "Deployment",
+    "HorizontalPodAutoscaler",
+    "Ingress",
+    "Namespace",
+    "NetworkPolicy",
+    "PodDisruptionBudget",
+    "Secret",
+    "Service",
+    "StatefulSet"
+  ],
+  "errors": [],
+  "warnings": [
+    "StatefulSet/zjl-postgres container/postgres: 未声明 securityContext（建议按镜像实际用户配置 runAsNonRoot/runAsUser 后再强制）",
+    "Deployment/zjl-redis container/redis: 未声明 securityContext（建议按镜像实际用户配置 runAsNonRoot/runAsUser 后再强制）",
+    "Deployment/zjl-api container/api: 未声明 securityContext（建议按镜像实际用户配置 runAsNonRoot/runAsUser 后再强制）"
+  ],
+  "notes": [
+    "Secret 仍为占位符（7 个键），集群 apply 前须由 ExternalSecrets/Vault 等注入真实密钥",
+    "本检查为本地 YAML 静态校验；未执行 kubectl apply --dry-run=client/server 与真实测试集群调度/压测验证"
+  ],
+  "generated_at": "2026-12-28T23:59:24.779381+00:00",
+  "manifest": "D:\\APPs\\紫荆莲AI律所\\k8s\\platform.yaml"
+}

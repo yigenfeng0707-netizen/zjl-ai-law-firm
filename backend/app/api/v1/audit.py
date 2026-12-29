@@ -36,13 +36,14 @@ def list_audit(
     return {"items": [AuditView.model_validate(r) for r in rows]}
 
 
-@router.get("/verify", summary="哈希链完整性校验（监管核查导出前置）")
+@router.get("/verify", summary="哈希链完整性校验（监管核查导出前置；after_id 用于锚定基线后增量校验）")
 def verify(
+    after_id: int = Query(0, ge=0),
     db: Session = Depends(get_db),
     user: User = Depends(require_perms("audit:read")),
 ):
-    ok, verified, broken = verify_chain(db)
-    return {"intact": ok, "verified": verified, "broken_ids": broken[:50]}
+    ok, verified, broken = verify_chain(db, after_id=after_id)
+    return {"intact": ok, "verified": verified, "broken_ids": broken[:50], "after_id": after_id}
 
 
 @router.get("/stats", summary="审计统计")

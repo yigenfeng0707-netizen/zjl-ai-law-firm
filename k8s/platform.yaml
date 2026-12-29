@@ -45,6 +45,12 @@ data:
   REDIS_PORT: "6379"
   MINIO_ENDPOINT: "zjl-minio:9000"
   MINIO_USE_SSL: "true"
+  # R4 安全基线：限流与防重放必须使用真实 Redis（禁止进程内 FakeRedis）
+  TEST_USE_FAKE_REDIS: "0"
+  # 连接池预算：3 副本 * (12+8) = 60 连接，远低于 PG max_connections=100
+  DB_POOL_SIZE: "12"
+  DB_MAX_OVERFLOW: "8"
+  CELERY_PREFETCH_MULTIPLIER: "8"
 ---
 # ---- 密钥（真实值由密钥管理服务注入，禁止明文） ----
 apiVersion: v1
@@ -143,6 +149,14 @@ spec:
           resources:
             requests: {memory: "256Mi", cpu: "100m"}
             limits: {memory: "1Gi", cpu: "1"}
+          livenessProbe:
+            exec: {command: ["redis-cli", "ping"]}
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          readinessProbe:
+            exec: {command: ["redis-cli", "ping"]}
+            initialDelaySeconds: 5
+            periodSeconds: 5
 ---
 apiVersion: v1
 kind: Service
@@ -215,6 +229,17 @@ spec:
       resource:
         name: cpu
         target: {type: Utilization, averageUtilization: 70}
+---
+# ---- Pod 中断预算：保证 API 滚动/节点维护时至少 2 副本可用（与 HPA minReplicas=3 配合） ----
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: zjl-api-pdb
+  namespace: zjl-law
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels: {app: zjl-api}
 ---
 # ---- 入口（生产接 Ingress + TLS） ----
 apiVersion: networking.k8s.io/v1

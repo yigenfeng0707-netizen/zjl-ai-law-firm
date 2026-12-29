@@ -132,7 +132,9 @@
 | R4-04（模板完成，培训实操与法务评审待外部） | 运营/培训/合规三件套：操作手册、培训课件+考核、合规文件包、月报模板、值班排班 | SCALE-04 | P1 | 4.0d | 法务/业务 | 完成 1 次培训与考核记录；首期运营月报产出；合规包评审通过 |
 | R4-05（外部依赖：试点律所名单与试点运行，不假完成） | 种子所试点开通与首案陪跑（2–3 家）；问题清单与迭代闭环 | — | P1 | 4.0d | 试点名单、R4-02 | 试点 30 天记录；首案陪跑表；P0/P1 问题关闭或排期 |
 | R4-06（报价模型与测算脚本完成，试点成本复盘待外部） | 计费与单位经济模型（单案成本、套餐/报价口径、3 家试点成本复盘） | SCALE-05 | P1 | 2.0d | R3-07、R4-05 | 成本看板支撑报价表；试点成本与报价复盘报告 |
-| R4-07（外部依赖：需测试集群；推广评审待试点后，不假完成） | K8s 可行性验证（仅测试集群，不作为默认形态）；压测/探针/PDB 清单校验 | P2-7 | P2 | 2.0d（条件） | 有测试集群 | 测试集群 apply 通过；输出是否采用的评审结论 |
+| R4-07（探针/PDB清单静态校验完成；外部依赖：测试集群 apply 与推广评审） | K8s 可行性验证（仅测试集群，不作为默认形态）；压测/探针/PDB 清单校验 | P2-7 | P2 | 2.0d（条件） | 有测试集群 | 测试集群 apply 通过；输出是否采用的评审结论 |
+
+> **R4 生产升级预检/验收工具与 K8s 静态清单校验补充（2026-12-29）**：① `verify_chain` 改为按 `id` 游标流式分页读取（默认 1000/批，内存 O(batch) 替代百万级全量 `.all()`）且只 SELECT 哈希所需 11 列（兼容 `0012` 前无 `tenant_id` 的 `0011` 库预检；默认返回签名与 `limit` 语义完全向后兼容），新增可选 `after_id` 参数（锚定链上 `id<=after_id` 尾哈希后校验新增段，用于历史存量分叉已锚定登记后的增量验链，同时保留严格全链结果绝不掩盖历史断点）并开放 `GET /audit/verify?after_id=`。② 新增 `scripts/preflight_prod_upgrade.py`（升级前只读预检：Alembic 版本、PG 连接池预算公式、真实 Redis `TEST_USE_FAKE_REDIS`、29 表迁移重号冲突预检、审计链基线锚点）与 `scripts/verify_prod_r4.py`（升级后只读验收：29 表 `tenant_id NOT NULL`、默认租户/head/复合唯一约束、ORM 29 表覆盖与运行期过滤探针、审计全链与可选增量校验），已接入 `DELIVERY_SOP.md` §6.1。在一次性全新临时 PG16+Redis 容器实测（已销毁）：`0011` 正常库预检 PASS（exit 0）；注入重号后预检精确 BLOCK（exit 2，识别 `ZJL-SELFCHK-DUP`×2）；升级至 `0012` 后验收 PASS（29/29 NOT NULL）；PG16+真实 Redis 集成测试 **10/10 passed**（报告 `quality/reports/r4_upgrade_preflight_selfcheck_20261229.md` 与三份实测 JSON）。③ R4-07 本地静态部分：`scripts/validate_k8s_manifests.py`（检查探针/resources/PDB 覆盖/镜像 tag/`TEST_USE_FAKE_REDIS`/NetworkPolicy/TLS），补齐 `k8s/platform.yaml` 中 Redis 探针、`zjl-api` 的 PDB（`minAvailable: 2`）与 ConfigMap 安全/池参数；静态校验 `PASS`（0 error，3 条 securityContext 优化提示），报告 `quality/reports/k8s_manifest_static_check_20261229.md`。诚实边界：Secret 仍为占位符（须密钥管理器注入），测试集群 apply、节点排水演练与是否采用 K8s 的评审结论仍依赖外部测试集群，不勾 `[x]`。
 
 > **R4-02 标准交付包与开通 SOP 说明（2026-12-29）**：交付打包器 `scripts/build_delivery_bundle.py`（生成 `MANIFEST.sha256`、`BUNDLE_INFO.json`，排除 `.env*`、`.sh` 统一 LF）、实例叠加模板 `ops/deploy/docker-compose.tenant.yml`、环境模板 `ops/deploy/env.tenant.example`、一键初始化 `ops/deploy/init_prod_host.sh`（`alembic upgrade head` 在前 → RBAC/默认租户/超管 → 知识种子 → 全栈启动 → 自动冒烟，支持 `--pull missing` 与 `PYTHON_BASE_IMAGE`/`NGINX_IMAGE`/`PREBUILT_IMAGE` 受限网络适配）、冒烟脚本 `ops/deploy/tenant_smoke.py`、幂等开通 CLI `scripts/provision_tenant.py`（带 `X-Request-Nonce`，返回 `created` 标记），以及 `docs/ops/DELIVERY_SOP.md`（九项检查单、升级回滚含 `0012` 回滚预检 SQL、计时模板）。干净环境实测（全新临时解压目录、全新 Compose 项目与全新数据卷、全新租户 `firm2_5f1dd4`）：162 文件 sha256 全对且无 `.env`，`init_prod_host.sh` **46.47s**（热缓存镜像层；全量 0001→0012 迁移约 12s、知识种子 1119 法条/1234 分块约 13s；首轮 pip 冷构建阶段记录 269.5s），第二租户幂等开通+重跑 **3.08s**，端到端含销毁 **53.2s**（验收红线 ≤1 人日），跨租户双向 403/404、非超管 `X-Tenant-Id` 403、超管 impersonate、签章覆盖、审计链 31 条完整全部通过，`down -v` 无残留。证据：`quality/reports/r4_02_delivery_acceptance_20261228.md` 与 `r4_02_clean_env_smoke_20261229_002843.json`（`success=true`）。诚实边界：演练在本机 Windows Docker Desktop（有镜像层缓存、非陌生 Linux 云主机）执行，陌生 Linux 云主机复核与生产窗口发版验收列为待办。
 
@@ -175,7 +177,7 @@
 | T-36 | 知识/模板管理界面 | 已完成（T-16） | 生产待部署（R1-05） |
 | T-37（代码完成） | 多租户与组织架构 | R4-01 | `tenant_id` 强制过滤/对象前缀/租户后台与配额覆盖已就绪，待生产窗口升级 |
 | T-38 | 客户门户 | R3-04 | MVP |
-| T-39 | K8s 清单验证 | R4-07 | 外部依赖：需可用测试集群，未开展不假完成 |
+| T-39 | K8s 清单验证 | R4-07 | 本地静态校验脚本与探针/PDB 缺口补齐完成；测试集群 apply 与推广评审仍依赖外部集群，不假完成 |
 | T-40 | 容量与性能压测 | R4-03 | 本机基线报告、限流/队列验证与 4C8G/8C16G 阈值（SOP §五）已归档，待目标机实测校准 |
 | T-41 | 本地/生产配置一致性 | R1-11 | R4 增补连接池/Celery 预取/真实 Redis（`TEST_USE_FAKE_REDIS=0`）参数模板化 |
 | T-42 | 律师使用手册与培训 | R4-04 | 三角色手册/考核题/陪跑与运营模板完成；培训实操与考核签字待外部 |

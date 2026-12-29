@@ -1,0 +1,60 @@
+{
+  "generated_at": "2026-12-28T23:57:27.663937+00:00",
+  "overall": "PASS",
+  "checks": [
+    {
+      "name": "tenant_id_columns_not_null",
+      "status": "PASS",
+      "expected_tables": 29,
+      "found_not_null": 29,
+      "missing_tables": [],
+      "nullable_tables": []
+    },
+    {
+      "name": "default_tenant_exists",
+      "status": "PASS",
+      "tenant_id": "default"
+    },
+    {
+      "name": "alembic_revision",
+      "status": "PASS",
+      "actual": [
+        "0012_r4_multi_tenant"
+      ],
+      "expected": "0012_r4_multi_tenant"
+    },
+    {
+      "name": "composite_unique_case_no",
+      "status": "PASS",
+      "constraint": "uq_cases_tenant_case_no"
+    },
+    {
+      "name": "orm_tenant_scoped_coverage",
+      "status": "PASS",
+      "orm_table_count": 29,
+      "expected_count": 29,
+      "missing_in_orm": [],
+      "extra_in_orm": []
+    },
+    {
+      "name": "orm_runtime_tenant_filter",
+      "status": "PASS",
+      "probe_tenant_id": "r4_verify_nonexistent_tenant_probe",
+      "filtered_case_count": 0
+    },
+    {
+      "name": "real_redis_backend",
+      "status": "PASS",
+      "TEST_USE_FAKE_REDIS": "0"
+    },
+    {
+      "name": "audit_chain_full_strict",
+      "status": "PASS",
+      "intact": true,
+      "verified": 0,
+      "broken_count": 0,
+      "first_broken_ids": [],
+      "note": "严格全链结果（包含历史存量记录，绝不因 after_id 参数掩盖历史断点）"
+    }
+  ]
+}

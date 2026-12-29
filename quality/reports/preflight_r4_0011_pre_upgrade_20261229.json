@@ -1,0 +1,58 @@
+{
+  "generated_at": "2026-12-28T23:57:17.542071+00:00",
+  "overall": "PASS",
+  "dialect": "postgresql",
+  "tenant_tables_count": 29,
+  "table_row_counts": {
+    "users": 0,
+    "cases": 0,
+    "clients": 0,
+    "audit_logs": 0
+  },
+  "checks": [
+    {
+      "name": "alembic_version",
+      "status": "PASS",
+      "current": "0011_r3_evidence_portal",
+      "expected_pre": "0011_r3_evidence_portal",
+      "target": "0012_r4_multi_tenant",
+      "message": "当前迁移版本 0011_r3_evidence_portal，预期待升级基线 0011_r3_evidence_portal 或已升级 0012_r4_multi_tenant"
+    },
+    {
+      "name": "pg_pool_budget",
+      "status": "PASS",
+      "max_connections": 100,
+      "api_workers": 2,
+      "per_worker_pool": 20,
+      "api_max_connections": 40,
+      "reserve_for_celery_and_ops": 30,
+      "projected_total": 70,
+      "headroom": 30,
+      "message": "连接池预算满足 max_connections 约束"
+    },
+    {
+      "name": "real_redis_backend",
+      "status": "PASS",
+      "TEST_USE_FAKE_REDIS": "0",
+      "REDIS_HOST_REAL": "",
+      "message": "限流/防重放使用真实 Redis"
+    },
+    {
+      "name": "case_no_unique_precheck",
+      "status": "PASS",
+      "conflict_count": 0,
+      "sample_conflicts": [],
+      "message": "无 case_no 重号冲突，可安全创建 (tenant_id, case_no) 复合唯一约束"
+    },
+    {
+      "name": "audit_chain_baseline",
+      "status": "PASS",
+      "full_chain_intact": true,
+      "verified_records": 0,
+      "broken_count": 0,
+      "first_broken_ids": [],
+      "baseline_anchor": null,
+      "message": "审计全链完整"
+    }
+  ]
+}

@@ -125,31 +125,87 @@ def _stringify(value) -> str | None:
     return json.dumps(value, ensure_ascii=False, default=str)
 
 
-def verify_chain(db: Session, limit: int | None = None) -> tuple[bool, int, list[int]]:
-    """校验哈希链完整性（监管核查导出用）。返回 (是否完整, 校验条数, 断点id列表)"""
-    stmt = select(AuditLog).order_by(AuditLog.id.asc()).execution_options(skip_tenant_filter=True)
-    if limit:
-        stmt = stmt.limit(limit)
-    rows = db.execute(stmt).scalars().all()
+def verify_chain(
+    db: Session,
+    limit: int | None = None,
+    *,
+    after_id: int = 0,
+    batch_size: int = 1000,
+) -> tuple[bool, int, list[int]]:
+    """校验哈希链完整性（监管核查导出用）。返回 (是否完整, 校验条数, 断点id列表)。
+
+    - 默认全链严格校验（after_id=0），与历史口径一致；流式按主键游标分批读取，避免百万级审计全量加载内存。
+    - after_id > 0 用于“历史存量分叉已锚定登记后，仅校验基线点之后新增段”：起始 prev_hash 取
+      id <= after_id 的最后一行 record_hash（若不存在则用 GENESIS），返回条数为 id > after_id 的已校验行数。
+      该模式不掩盖历史断点，调用方应同时展示全链严格结果与增量段结果。
+    """
+    if batch_size < 1:
+        batch_size = 1000
+    prev_hash = GENESIS
+    cursor = 0
+    if after_id > 0:
+        anchor_row = db.execute(
+            select(AuditLog.id, AuditLog.record_hash)
+            .where(AuditLog.id <= after_id)
+            .order_by(AuditLog.id.desc())
+            .limit(1)
+            .execution_options(skip_tenant_filter=True)
+        ).first()
+        if anchor_row is not None:
+            prev_hash = anchor_row[1]
+        cursor = after_id
+
+    # 只 SELECT 哈希计算涉及的固定列（不 SELECT tenant_id 等后加列），使升级前预检（如 0011 无 tenant_id 库）也能直接调用
+    hash_cols = (
+        AuditLog.id,
+        AuditLog.trace_id,
+        AuditLog.actor_id,
+        AuditLog.action,
+        AuditLog.resource_type,
+        AuditLog.resource_id,
+        AuditLog.result,
+        AuditLog.detail,
+        AuditLog.prev_hash,
+        AuditLog.record_hash,
+        AuditLog.created_at,
+    )
 
     broken: list[int] = []
-    prev_hash = GENESIS
-    for row in rows:
-        payload = {
-            "trace_id": row.trace_id,
-            "actor_id": row.actor_id,
-            "action": row.action,
-            "resource_type": row.resource_type,
-            "resource_id": row.resource_id,
-            "result": row.result,
-            "detail": row.detail,
-            "created_at": normalize_ts(row.created_at),
-        }
-        expected = compute_record_hash(prev_hash, payload)
-        if row.prev_hash != prev_hash or row.record_hash != expected:
-            broken.append(row.id)
-        prev_hash = row.record_hash
-    return (len(broken) == 0, len(rows), broken)
+    verified = 0
+    while True:
+        remaining = None if limit is None else limit - verified
+        if remaining is not None and remaining <= 0:
+            break
+        page_limit = batch_size if remaining is None else min(batch_size, remaining)
+        rows = db.execute(
+            select(*hash_cols)
+            .where(AuditLog.id > cursor)
+            .order_by(AuditLog.id.asc())
+            .limit(page_limit)
+            .execution_options(skip_tenant_filter=True)
+        ).all()
+        if not rows:
+            break
+        for row in rows:
+            payload = {
+                "trace_id": row.trace_id,
+                "actor_id": row.actor_id,
+                "action": row.action,
+                "resource_type": row.resource_type,
+                "resource_id": row.resource_id,
+                "result": row.result,
+                "detail": row.detail,
+                "created_at": normalize_ts(row.created_at),
+            }
+            expected = compute_record_hash(prev_hash, payload)
+            if row.prev_hash != prev_hash or row.record_hash != expected:
+                broken.append(row.id)
+            prev_hash = row.record_hash
+            cursor = row.id
+            verified += 1
+        if len(rows) < page_limit:
+            break
+    return (len(broken) == 0, verified, broken)
 
 
 def query_audit(
