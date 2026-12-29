@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import time
 
 from fastapi import APIRouter, Depends
@@ -43,6 +44,7 @@ def health(db: Session = Depends(get_db)):
     return {
         "status": overall,
         "app": settings.app_name,
+        "version": os.getenv("APP_VERSION", "0.1.0"),
         "env": settings.env,
         "checks": checks,
         "timestamp": int(time.time()),

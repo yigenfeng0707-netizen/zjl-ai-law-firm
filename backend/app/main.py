@@ -185,14 +185,35 @@ def create_app() -> FastAPI:
     async def _http_err(_: _Req, exc: HTTPException):
         return _JSON(status_code=exc.status_code, content={"code": "HTTP_ERROR", "message": str(exc.detail)})
 
+    from pathlib import Path
+
+    from fastapi.responses import FileResponse
+
+    spa_dir = Path(settings.web_dist_dir).resolve() if settings.web_dist_dir else None
+    spa_index = spa_dir / "index.html" if spa_dir else None
+    spa_enabled = bool(spa_index is not None and spa_index.is_file())
+
     @app.get("/", include_in_schema=False)
     def root():
+        if spa_enabled and spa_index is not None:
+            return FileResponse(spa_index)
         return {
             "app": settings.app_name,
             "spec": "SPEC V1.0",
             "docs": "/docs" if not settings.is_production else None,
             "disclaimer": "【AI辅助生成，仅供内部参考，无法律效力，需执业律师终审确认】",
         }
+
+    if spa_enabled and spa_dir is not None and spa_index is not None:
+
+        @app.get("/{full_path:path}", include_in_schema=False)
+        def spa_fallback(full_path: str):
+            if full_path == "api" or full_path.startswith("api/"):
+                return _JSON(status_code=404, content={"code": "HTTP_ERROR", "message": "Not Found"})
+            target = (spa_dir / full_path).resolve()
+            if full_path and target.is_relative_to(spa_dir) and target.is_file():
+                return FileResponse(target)
+            return FileResponse(spa_index)
 
     return app
 

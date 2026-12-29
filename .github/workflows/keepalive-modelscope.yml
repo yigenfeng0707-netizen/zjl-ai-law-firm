@@ -1,0 +1,42 @@
+name: Keepalive ModelScope Studio
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: keepalive-modelscope
+  cancel-in-progress: true
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Ping health and self-heal
+        env:
+          MS_OWNER: ${{ vars.MS_OWNER || 'gsym236998' }}
+          MS_REPO_NAME: ${{ vars.MS_REPO_NAME || 'zjl-ai-law-firm' }}
+          MS_TOKEN: ${{ secrets.MODELSCOPE_API_KEY }}
+        run: python deploy/modelscope/keepalive.py
+
+      - name: Cleanup old keepalive runs (keep last 6 hours)
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          CUTOFF=$(date -u -d '6 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+          IDS=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/keepalive-modelscope.yml/runs?status=completed&per_page=100" \
+            --jq ".workflow_runs[] | select(.created_at < \"${CUTOFF}\") | .id")
+          for id in $IDS; do
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/runs/$id" >/dev/null || true
+          done

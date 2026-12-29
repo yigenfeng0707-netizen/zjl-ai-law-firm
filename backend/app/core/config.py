@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     env: Literal["development", "staging", "production"] = "development"
     app_name: str = "紫荆莲AI律所"
     api_prefix: str = "/api/v1"
+    web_dist_dir: str = ""
     secret_key: str = Field(min_length=32)
 
     # ---- PostgreSQL ----

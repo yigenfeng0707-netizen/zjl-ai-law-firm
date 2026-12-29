@@ -1,0 +1,74 @@
+name: Deploy ModelScope Studio
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: modelscope-deploy
+  cancel-in-progress: false
+
+env:
+  MS_OWNER: ${{ vars.MS_OWNER || 'gsym236998' }}
+  MS_REPO_NAME: ${{ vars.MS_REPO_NAME || 'zjl-ai-law-firm' }}
+  MS_TOKEN: ${{ secrets.MODELSCOPE_API_KEY }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Build frontend
+        run: |
+          cd frontend
+          npm ci
+          npm run build
+
+      - name: Assemble studio payload
+        run: python deploy/modelscope/assemble.py --out studio --version "${GITHUB_SHA}"
+
+      - name: Ensure studio exists and sync secrets
+        env:
+          STUDIO_SECRETS_JSON: ${{ secrets.STUDIO_SECRETS_JSON }}
+        run: python deploy/modelscope/sync_studio.py --owner "$MS_OWNER" --repo "$MS_REPO_NAME" --name "紫荆莲AI律所"
+
+      - name: Push payload to ModelScope master
+        working-directory: studio
+        run: |
+          git config --global --unset-all credential.helper || true
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git init -b master
+          git add -A
+          git commit -m "deploy: ${GITHUB_SHA}"
+          git remote add modelscope "https://oauth2:${MS_TOKEN}@www.modelscope.cn/studios/${MS_OWNER}/${MS_REPO_NAME}.git"
+          git fetch modelscope master || true
+          if git rev-parse --verify FETCH_HEAD >/dev/null 2>&1; then
+            BASE=$(git rev-parse FETCH_HEAD)
+            NEW=$(git commit-tree 'HEAD^{tree}' -p "$BASE" -m "deploy: sync from GitHub ${GITHUB_SHA}")
+            git push modelscope "${NEW}:refs/heads/master"
+          else
+            git push modelscope HEAD:refs/heads/master
+          fi
+
+      - name: Trigger rebuild and verify live version
+        run: python deploy/modelscope/verify_deploy.py --owner "$MS_OWNER" --repo "$MS_REPO_NAME" --version "${GITHUB_SHA}" --timeout-minutes 30
