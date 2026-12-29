@@ -1,6 +1,8 @@
 # 紫荆莲AI律所 · 升级方案 V3.0
 ## 专家团会商纪要 + 可落地 / 可推广 / 可实现升级规格
 
+
+> **生产交付收口配套**：面向实际上线与客户验收的专项规格与任务清单见 `docs/upgrade/SPEC_DELIVERY.md`、`docs/upgrade/TODO_DELIVERY.md`。
 - **会商日期**：2026-12-28
 - **评审基线**：代码 `5877793`（master）；本次复核 `pytest tests/unit` **191 passed**；生产 `https://dash.opcopcos.cn`（阿里云 2C2G 单机 compose）
 - **前序文档**：`SPEC_V2.0.md`、`TODO_V2.0.md`、`PLAN_KB_OPS_EVAL_PKULAW.md`
