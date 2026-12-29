@@ -3,6 +3,11 @@ name: Deploy ModelScope Studio
 on:
   push:
     branches: [master]
+    paths-ignore:
+      - 'docs/**'
+      - 'quality/**'
+      - 'ops/postmortems/**'
+      - '**/*.md'
   workflow_dispatch:
 
 permissions:

@@ -62,8 +62,16 @@ TEST_DATABASE_URL=<PG连接串> DATABASE_URL=<PG连接串> RUN_INTEGRATION=1 \
 # 建议先构建并在 Git Bash 执行（Windows PowerShell 直接用 bash 可能命中 WSL）：
 & 'C:\Program Files\Git\bin\bash.exe' ops/deploy/preflight.sh
 BUILD_FRONTEND=1 bash ops/deploy/deploy_prod.sh  # 预检/单测 → 快照 → 同步 → 重建镜像 → 备份 → 迁移 → 重启 → nginx → 健康校验
-SKIP_TESTS=1 bash ops/deploy/deploy_prod.sh   # 跳过单测（紧急发布用）
+EMERGENCY_CHANGE_ID=<变更单号> SKIP_TESTS=1 bash ops/deploy/deploy_prod.sh   # 仅限紧急发布跳过单测
 ```
+
+### 在线演示（魔搭创空间单容器，非生产交付形态）
+
+- 地址：`https://gsym236998-zjl-ai-law-firm.ms.show`（单容器内嵌 PG16/pgvector + Redis + moto S3 + Celery + FastAPI/SPA；`ENV=production`）。
+- 自动发布：`.github/workflows/deploy-modelscope.yml` 在 `master` 推送且改动涉及代码/前端/部署目录时，自动构建前端、组装镜像推送魔搭仓库、同步 `STUDIO_SECRETS_JSON` 密钥并轮询校验线上 `/api/v1/health` 的 `version` 等于 commit SHA 且首页含构建产物；纯文档/报告提交不触发重建。
+- 保活自愈：`.github/workflows/keepalive-modelscope.yml` 每 5 分钟探测，休眠/停止/失败时触发重启，构建/部署中跳过。
+- 排障口径：① 命令行探测必须带浏览器 `User-Agent`（如 `-A "Mozilla/5.0"`），默认 `curl/...` UA 会被魔搭网关以 HTTP 403（`10010101007`）引导至 SDK 专用域名，并非应用宕机；② 新版本镜像重建/切换窗口内网关可能短暂返回 403/502，以 workflow 中 `verify_deploy.py` 的 SHA 版本校验通过为准。
+- 边界：演示账号由 `BOOTSTRAP_ADMIN_PASSWORD`/`BOOTSTRAP_LAWYER_PASSWORD` 创空间密钥注入（未配置则不创建）；单容器数据不替代生产外部备份、异地容灾与客户主机验收（正式交付仍按 `TODO_DELIVERY.md` 执行）。
 
 ### 环境备注（本机已验证）
 
