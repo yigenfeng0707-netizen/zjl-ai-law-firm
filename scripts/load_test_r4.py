@@ -1296,28 +1296,30 @@ def run_pipeline(args: argparse.Namespace) -> dict:
                 tokens.append(lr.json()["access_token"])
         result["login_tokens_ok"] = len(tokens)
 
-        # 实测容器 cgroup 配额（docker inspect 证明限制真实生效）
-        ps_out = run_cc(["ps", "-q"]).stdout.split()
-        limits_actual = {"containers": [], "total_cpus": 0.0, "total_mem_mib": 0.0}
-        if ps_out:
-            ins = subprocess.run(  # noqa: S603
-                [docker_bin, "inspect", *ps_out], capture_output=True, text=True, timeout=60
-            )
-            if ins.returncode == 0:
-                tot_nano = 0
-                tot_mem = 0
-                for item in json.loads(ins.stdout):
-                    nano = int(item.get("HostConfig", {}).get("NanoCpus") or 0)
-                    mem = int(item.get("HostConfig", {}).get("Memory") or 0)
-                    svc = (item.get("Config", {}).get("Labels") or {}).get("com.docker.compose.service", "")
-                    limits_actual["containers"].append(
-                        {"service": svc, "cpus": round(nano / 1e9, 4), "mem_mib": round(mem / (1024**2), 1)}
-                    )
-                    tot_nano += nano
-                    tot_mem += mem
-                limits_actual["total_cpus"] = round(tot_nano / 1e9, 4)
-                limits_actual["total_mem_mib"] = round(tot_mem / (1024**2), 1)
-        result["environment"]["resource_limits_actual"] = limits_actual
+        def _collect_limits_actual() -> dict:
+            """在 worker 已运行的档位内实测全部 5 个容器的 cgroup 配额（docker inspect 证明限制真实生效）"""
+            ps_out = run_cc(["ps", "-q"]).stdout.split()
+            limits_actual: dict = {"containers": [], "total_cpus": 0.0, "total_mem_mib": 0.0}
+            if ps_out:
+                ins = subprocess.run(  # noqa: S603
+                    [docker_bin, "inspect", *ps_out], capture_output=True, text=True, timeout=60
+                )
+                if ins.returncode == 0:
+                    tot_nano = 0
+                    tot_mem = 0
+                    for item in json.loads(ins.stdout):
+                        nano = int(item.get("HostConfig", {}).get("NanoCpus") or 0)
+                        mem = int(item.get("HostConfig", {}).get("Memory") or 0)
+                        svc = (item.get("Config", {}).get("Labels") or {}).get("com.docker.compose.service", "")
+                        limits_actual["containers"].append(
+                            {"service": svc, "cpus": round(nano / 1e9, 4), "mem_mib": round(mem / (1024**2), 1)}
+                        )
+                        tot_nano += nano
+                        tot_mem += mem
+                    limits_actual["total_cpus"] = round(tot_nano / 1e9, 4)
+                    limits_actual["total_mem_mib"] = round(tot_mem / (1024**2), 1)
+            limits_actual["containers"].sort(key=lambda x: str(x["service"]))
+            return limits_actual
 
         rdb = redis_lib.Redis(host="127.0.0.1", port=redis_port, password=redis_pass, db=0, decode_responses=True)
 
@@ -1512,6 +1514,10 @@ def run_pipeline(args: argparse.Namespace) -> dict:
             )
             summary["tier_started_utc"] = t_start_iso
             summary["submit_burst_wall_seconds"] = round(submit_done_perf - t0, 3)
+            # 本档运行结束后容器仍在运行（尚未进入下一档 recreate 与最终 down），实测全部 5 个容器配额
+            limits_now = _collect_limits_actual()
+            summary["resource_limits_actual"] = limits_now
+            result["environment"]["resource_limits_actual"] = limits_now
             result["tiers"].append(summary)
             print(
                 f"[pipeline] tier {tier} done: reached={summary['reached_lawyer_desk_count']}/{n_cases} "
