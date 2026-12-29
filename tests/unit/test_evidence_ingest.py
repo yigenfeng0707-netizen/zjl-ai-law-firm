@@ -351,3 +351,92 @@ class TestEvidenceIngest:
         monkeypatch.setattr(process_evidence_ingest, "apply_async", lambda args, retry: sent.append((args, retry)))
         assert ev_svc.dispatch_evidence_pipeline("evd_y", trace_id="trc_1") == "celery"
         assert sent == [(["evd_y", "trc_1"], False)]
+
+
+class TestEnsureBucketIdempotent:
+    """回归：多请求并发初始化同一新桶时，409 BucketAlreadyOwnedByYou 不得误报为对象存储不可用"""
+
+    @staticmethod
+    def _s3err(code: str):
+        from minio.error import S3Error
+
+        return S3Error(None, code=code, message="m", resource="b", request_id="r", host_id="h")
+
+    def test_already_owned_bucket_treated_as_success(self, monkeypatch):
+        from backend.app.storage import minio_store
+
+        class FakeMinio:
+            def bucket_exists(self, name):
+                return False
+
+            def make_bucket(self, name):
+                raise self._s3err("BucketAlreadyOwnedByYou")
+
+            _s3err = staticmethod(self._s3err)
+
+        monkeypatch.setattr(minio_store, "_client", lambda: FakeMinio())
+        assert minio_store.ensure_bucket() == minio_store._bucket()
+
+    def test_other_s3_errors_still_raise_storage_unavailable(self, monkeypatch):
+        import pytest
+
+        from backend.app.core.utils import DomainError
+        from backend.app.storage import minio_store
+
+        for code in ("AccessDenied", "InvalidBucketName"):
+            err = self._s3err(code)
+
+            class FakeMinio:
+                def bucket_exists(self, name, _e=err):
+                    return False
+
+                def make_bucket(self, name, _e=err):
+                    raise _e
+
+            monkeypatch.setattr(minio_store, "_client", lambda fm=FakeMinio(): fm)
+            with pytest.raises(DomainError) as exc:
+                minio_store.ensure_bucket()
+            assert exc.value.code == "STORAGE_UNAVAILABLE"
+
+    def test_concurrent_first_bucket_creation_all_succeed(self, monkeypatch):
+        import threading
+
+        from backend.app.storage import minio_store
+
+        n_workers = 6
+        barrier = threading.Barrier(n_workers)
+        lock = threading.Lock()
+        state = {"created": False}
+
+        class RaceMinio:
+            def bucket_exists(self, name):
+                barrier.wait(timeout=5)
+                with lock:
+                    return state["created"]
+
+            def make_bucket(self, name):
+                with lock:
+                    if state["created"]:
+                        raise self._err()
+                    state["created"] = True
+
+            @staticmethod
+            def _err():
+                from minio.error import S3Error
+
+                return S3Error(
+                    None,
+                    code="BucketAlreadyOwnedByYou",
+                    message="owned",
+                    resource="b",
+                    request_id="r",
+                    host_id="h",
+                )
+
+        monkeypatch.setattr(minio_store, "_client", lambda: RaceMinio())
+        from concurrent.futures import ThreadPoolExecutor
+
+        with ThreadPoolExecutor(max_workers=n_workers) as ex:
+            results = list(ex.map(lambda _: minio_store.ensure_bucket(), range(n_workers)))
+        assert all(r == minio_store._bucket() for r in results)
+        assert state["created"] is True

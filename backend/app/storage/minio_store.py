@@ -8,12 +8,15 @@
 from __future__ import annotations
 
 import base64
+import logging
 from io import BytesIO
 
 from backend.app.core.config import get_settings
 from backend.app.core.utils import DomainError
 from backend.app.crypto.service import decrypt_field, encrypt_field
 from backend.app.tenant.context import get_current_tenant_id, validate_tenant_id
+
+logger = logging.getLogger(__name__)
 
 
 def _client():
@@ -37,9 +40,17 @@ def _bucket() -> str:
 def ensure_bucket() -> str:
     client = _client()
     bucket = _bucket()
+    from minio.error import S3Error
+
     try:
         if not client.bucket_exists(bucket):
-            client.make_bucket(bucket)
+            try:
+                client.make_bucket(bucket)
+            except S3Error as e:
+                # 并发请求在全新桶初始化时同时建桶（TOCTOU）：MinIO 对属于本账号的已存在桶返回 409 BucketAlreadyOwnedByYou，视为幂等成功
+                if e.code != "BucketAlreadyOwnedByYou":
+                    raise
+                logger.debug("bucket_already_owned_by_you: %s", bucket)
     except Exception as e:  # noqa: BLE001
         raise DomainError(f"对象存储不可用: {str(e)[:120]}", code="STORAGE_UNAVAILABLE") from e
     return bucket
