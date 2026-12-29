@@ -1,0 +1,244 @@
+{
+  "date": "2026-12-29",
+  "gateway_base": "https://maas-api.unisound.com/v1",
+  "scope_note": {
+    "desktop_file": "云知声APIscope.txt（https://ai-api.minekuai.cn/v1）实测 key 全部 401 Incorrect API key（22/22 模型 + /models + /embeddings），文件 51 位纯 ASCII 无隐藏字符，判定 key 本身无效/过期/停用",
+    "official_endpoint": "https://maas-api.unisound.com/v1（.env 现有 LLM_FALLBACK2_KEY）为同源上游，/models 共 44 个模型；文件 22 个编码中 16 个可调通、6 个返回 403 账户欠费（deepseek-v4-flash-0731、deepseek-v4-pro、kimi-k2.5、glm-5.3、MiniMax-M3、qwen3.8-flash）",
+    "unisound_first_party": "u2-flash、u2、u2-med、u2-radimed 四款云知声自研模型全部可用",
+    "embeddings": "该网关无 /embeddings（404）；mrouter 的 /embeddings 报 403 剩余额度 ¥0；intern-ai 无 /embeddings；本地 Ollama 未启动",
+    "other_env_issue": ".env 一级兜底 antdigital 实测 402 Insufficient balance（欠费 overdue），现由二级兜底官方云知声 u2-flash 生效"
+  },
+  "structured_extraction_results": [
+    {
+      "model": "u2-flash",
+      "runs": 2,
+      "strict_json": 2,
+      "numbers_exact": 2,
+      "ms_range": [
+        4685.6,
+        5210.8
+      ],
+      "reasoning_tokens": [
+        372,
+        460
+      ],
+      "completion_tokens": [
+        546,
+        692
+      ]
+    },
+    {
+      "model": "u2",
+      "runs": 2,
+      "strict_json": 2,
+      "numbers_exact": 2,
+      "ms_range": [
+        4085.1,
+        6666.8
+      ],
+      "reasoning_tokens": [
+        572,
+        178
+      ],
+      "completion_tokens": [
+        836,
+        423
+      ]
+    }
+  ],
+  "concurrency_staircase_initial": [
+    {
+      "model": "u2-flash",
+      "concurrency": 1,
+      "total_requests": 6,
+      "throughput_rps": 0.393,
+      "p50_ms": 2202.4,
+      "p95_ms": 3832.6,
+      "errors": 0,
+      "http_429": 0
+    },
+    {
+      "model": "u2-flash",
+      "concurrency": 4,
+      "total_requests": 12,
+      "throughput_rps": 1.092,
+      "p50_ms": 2837.5,
+      "p95_ms": 6800.2,
+      "errors": 1,
+      "http_429": 0
+    },
+    {
+      "model": "u2-flash",
+      "concurrency": 8,
+      "total_requests": 16,
+      "throughput_rps": 2.404,
+      "p50_ms": 2671.5,
+      "p95_ms": 4482.3,
+      "errors": 0,
+      "http_429": 0
+    },
+    {
+      "model": "u2-flash",
+      "concurrency": 16,
+      "total_requests": 24,
+      "throughput_rps": 3.514,
+      "p50_ms": 3075.5,
+      "p95_ms": 3705.4,
+      "errors": 1,
+      "http_429": 0
+    },
+    {
+      "model": "u2",
+      "concurrency": 1,
+      "total_requests": 6,
+      "throughput_rps": 0.415,
+      "p50_ms": 2094.8,
+      "p95_ms": 3203.9,
+      "errors": 0,
+      "http_429": 0
+    },
+    {
+      "model": "u2",
+      "concurrency": 4,
+      "total_requests": 12,
+      "throughput_rps": 1.271,
+      "p50_ms": 2833.8,
+      "p95_ms": 5280.2,
+      "errors": 0,
+      "http_429": 0
+    },
+    {
+      "model": "u2",
+      "concurrency": 8,
+      "total_requests": 16,
+      "throughput_rps": 1.27,
+      "p50_ms": 6279.0,
+      "p95_ms": 6338.6,
+      "errors": 14,
+      "http_429": 14
+    },
+    {
+      "model": "u2",
+      "concurrency": 16,
+      "total_requests": 24,
+      "throughput_rps": 1.9,
+      "p50_ms": 6296.2,
+      "p95_ms": 6324.5,
+      "errors": 24,
+      "http_429": 24
+    }
+  ],
+  "celery_queue_backpressure": [
+    {
+      "model": "u2-flash",
+      "worker_pool": "threads",
+      "worker_concurrency": 8,
+      "prefetch_multiplier": 8,
+      "tasks_submitted": 16,
+      "tasks_ok": 16,
+      "total_wall_s": 15.78,
+      "throughput_tasks_per_min": 60.8,
+      "queue_wait_p50_ms": 427.3,
+      "queue_wait_p95_ms": 8165.3,
+      "exec_ms_p50": 4649.1,
+      "exec_ms_p95": 9260.2,
+      "e2e_ms_p95": 15777.0,
+      "sum_prompt_tokens": 7120,
+      "sum_completion_tokens": 8148,
+      "sum_reasoning_tokens": 4458,
+      "errors": []
+    },
+    {
+      "model": "u2",
+      "worker_pool": "threads",
+      "worker_concurrency": 4,
+      "prefetch_multiplier": 8,
+      "tasks_submitted": 12,
+      "tasks_ok": 12,
+      "total_wall_s": 20.54,
+      "throughput_tasks_per_min": 35.1,
+      "queue_wait_p50_ms": 4954.2,
+      "queue_wait_p95_ms": 13560.7,
+      "exec_ms_p50": 4762.7,
+      "exec_ms_p95": 11433.7,
+      "e2e_ms_p95": 20530.7,
+      "sum_prompt_tokens": 5340,
+      "sum_completion_tokens": 6663,
+      "sum_reasoning_tokens": 4114,
+      "errors": []
+    }
+  ],
+  "windows_celery_note": "Windows 本机 prefork 进程池报 WinError 6 / SpawnPoolWorker 崩溃（Windows 平台 Celery 已知限制），Celery 背压段改用 --pool=threads 实测 I/O 并发；Linux 容器生产默认 prefork 不受影响",
+  "long_prompt_diagnostics": [
+    {
+      "model": "qwen3.8-max",
+      "max_tokens": 512,
+      "api_ok": false,
+      "ms": 124.5,
+      "strict_json": false,
+      "numbers_exact": false,
+      "reasoning_tokens": null,
+      "completion_tokens": null,
+      "error": "HTTPStatusError: Client error '403 Forbidden' for url 'https://maas-api.unisound.com/v1/chat/completions'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/403"
+    },
+    {
+      "model": "kimi-k2.6",
+      "max_tokens": 1536,
+      "api_ok": false,
+      "ms": 67.8,
+      "strict_json": false,
+      "numbers_exact": false,
+      "reasoning_tokens": null,
+      "completion_tokens": null,
+      "error": "HTTPStatusError: Client error '403 Forbidden' for url 'https://maas-api.unisound.com/v1/chat/completions'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/403"
+    },
+    {
+      "model": "glm-5.2",
+      "max_tokens": 1536,
+      "api_ok": false,
+      "ms": 58.4,
+      "strict_json": false,
+      "numbers_exact": false,
+      "reasoning_tokens": null,
+      "completion_tokens": null,
+      "error": "HTTPStatusError: Client error '403 Forbidden' for url 'https://maas-api.unisound.com/v1/chat/completions'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/403"
+    },
+    {
+      "model": "u2-med",
+      "max_tokens": 1536,
+      "api_ok": true,
+      "ms": 2810.4,
+      "strict_json": true,
+      "numbers_exact": true,
+      "reasoning_tokens": 0,
+      "completion_tokens": 162,
+      "error": ""
+    }
+  ],
+  "concurrency_gap_checks": [
+    {
+      "model": "u2",
+      "concurrency": 6,
+      "total_requests": 12,
+      "throughput_rps": 1.589,
+      "p50_ms": 2604.9,
+      "p95_ms": 7542.9,
+      "errors": 1,
+      "http_429": 0,
+      "sample_errors": [
+        "empty_content finish=length"
+      ]
+    },
+    {
+      "model": "u2-flash",
+      "concurrency": 32,
+      "total_requests": 32,
+      "throughput_rps": 4.083,
+      "p50_ms": 3380.6,
+      "p95_ms": 5424.1,
+      "errors": 0,
+      "http_429": 0,
+      "sample_errors": []
+    }
+  ]
+}

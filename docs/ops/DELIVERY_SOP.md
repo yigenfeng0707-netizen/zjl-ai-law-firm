@@ -209,3 +209,15 @@ python scripts/unit_economics_r4.py \
 
 - 默认 2 个 API worker 配 `12+8=20` 连接/进程（合计 40）与 PG 默认 `max_connections=100` 兼容。
 - 若扩至 4 个 API worker 并希望单进程池容纳 100 并发（池约 `20+10=30`），须将 PG `max_connections` 提至 ≥200（R4-03 实测 PG=100 时 100 并发报错率 9.87%，调至 300 后 0 错误）；生产限流/防重放依赖真实 Redis，务必保持 `TEST_USE_FAKE_REDIS=0`（模板与代码默认已为 0）。详细阈值见 `ops/SOP.md` 第五章。
+
+### 8.2 LLM 网关并发约束与兜底链健康（2026-12-29 云知声真实接口实测）
+
+- **模型并发上限必须匹配 Celery worker 并发**：若管道内 Agent 节点串行调用 LLM，Celery `worker --concurrency` 近似等于网关侧同时并发请求数（设置过高时客户端对 429 的退避重试会进一步放大网关拥塞）：
+  - 云知声 `u2`：安全并发 **≤4**（实测并发 8 触发 14/16 个 HTTP 429、并发 16 全 429），worker 并发配 `u2` 时不得超过 4（生产默认 `--concurrency=2` 安全）。
+  - 云知声 `u2-flash`：并发 32 实测 32/32 成功、零 429（吞吐 4.08 req/s，P95 5.42s），适合作为 LOW 档高并发模型；配该档时 worker concurrency 建议从 4–8 起步按 P95 调优。
+  - 书生 intern-ai 网关实测 RPM 限流较紧（短时数次请求后出现 429），不宜直接当作高并发 LOW 主档或第一兜底。
+- **推理 token 预算**：`u2-flash`/`u2` 复杂法律抽取自带 170–570 `reasoning_tokens`（计入输出 token）。生产代码默认不传小 `max_tokens`，勿人为把抽取节点压到 `max_tokens < 1536`（否则推理耗尽会导致 `finish=length` 空正文触发兜底）。非推理低延迟抽取可评估 `u2-med`（本次实测 reasoning_tokens=0、2.8s 且金额全对）。
+- **上线前必查兜底与 Embedding 健康**（实测均发现过问题）：
+  1. 一级/二级兜底若返回 `402 Insufficient balance` 即欠费失效，必须立即换可用节点并实跑验证（本机 `.env` 原一级兜底 antdigital 已 402 欠费，本地已切换为官方云知声 `u2-flash` / `u2` 双兜底；**生产服务器 `.env` 需在下次维护窗口同步排查 402 欠费项**）；
+  2. `rag.embed()` 在生产无 Mock 回退：若 `/embeddings` 报 `剩余额度: ¥0` 或本地 Ollama 未启动，知识检索/向量化会直接抛 `EMBED_UNAVAILABLE`，上线验收必须单独实测一次向量接口而非只看聊天接口；
+  3. Windows 本机调试 Celery 不要用默认 `prefork`（billiard 报 `WinError 6`），加 `-P threads` 或 `-P solo`；Linux 容器生产保持默认 prefork。
