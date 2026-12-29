@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 
 from fastapi import APIRouter, Depends, Request
@@ -11,9 +12,10 @@ from sqlalchemy.orm import Session
 
 from backend.app.api.v1.deps import ensure_lawyer_approved, require_perms
 from backend.app.audit.service import write_audit
-from backend.app.core.utils import DomainError, PermissionDeniedError, gen_id
+from backend.app.core.config import get_settings
+from backend.app.core.utils import DomainError, PermissionDeniedError, gen_id, utcnow
 from backend.app.db.session import get_db
-from backend.app.models import AgentRun, Case, User
+from backend.app.models import AgentRun, Case, DocumentVersion, DocumentWorkspace, User
 
 router = APIRouter(tags=["工作台"])
 
@@ -147,6 +149,7 @@ def case_detail(
         )
         db.commit()
         raise PermissionDeniedError("无权访问该案件")
+    ws = _latest_workspace(db, case.id)
     detail = {
         "case_id": case.id,
         "case_no": case.case_no,
@@ -156,6 +159,10 @@ def case_detail(
         "force_manual": case.force_manual,
         "agents": {},
         "delivery": _latest_agent_result(db, case_id, "DeliveryAgent"),
+        "content_sha256": _candidate_hash(
+            ws, (_latest_agent_result(db, case_id, "DraftAgent") or {}).get("content") or ""
+        ),
+        "workspace_id": ws.id if ws else None,
     }
     for agent in AGENTS_OF_DETAIL:
         detail["agents"][agent] = _latest_agent_result(db, case_id, agent)
@@ -166,6 +173,63 @@ class ApproveRequest(BaseModel):
     action: str = Field(..., description="approved / rejected")
     comments: str = Field("", description="批注（驳回必填）")
     reviewer_id: str = Field("", description="终审人（留空取当前用户）")
+    expected_content_sha256: str = Field("", description="律师审阅的终稿SHA-256，生产环境 approved 时必填")
+
+
+def _ws_final_valid(ws: DocumentWorkspace) -> bool:
+    return bool(
+        ws.status == "finalized"
+        and ws.final_content_sha256
+        and ws.content_sha256 == ws.final_content_sha256
+        and hashlib.sha256(ws.content.encode("utf-8")).hexdigest() == ws.content_sha256
+    )
+
+
+def _candidate_hash(ws: DocumentWorkspace | None, draft_content: str) -> str:
+    if ws is not None and _ws_final_valid(ws):
+        return ws.final_content_sha256
+    if ws is not None:
+        return hashlib.sha256(ws.content.encode("utf-8")).hexdigest()
+    return hashlib.sha256(draft_content.encode("utf-8")).hexdigest()
+
+
+def _latest_workspace(db: Session, case_id: str, *, for_update: bool = False) -> DocumentWorkspace | None:
+    stmt = (
+        select(DocumentWorkspace)
+        .where(DocumentWorkspace.case_id == case_id)
+        .order_by(DocumentWorkspace.updated_at.desc(), DocumentWorkspace.created_at.desc())
+        .limit(1)
+    )
+    if for_update:
+        stmt = stmt.with_for_update()
+    return db.execute(stmt).scalars().first()
+
+
+def _ensure_version_snapshot(db: Session, ws: DocumentWorkspace, user_id: str) -> DocumentVersion:
+    ver = db.execute(
+        select(DocumentVersion).where(DocumentVersion.workspace_id == ws.id, DocumentVersion.version == ws.version)
+    ).scalar_one_or_none()
+    if ver is None:
+        ver = DocumentVersion(
+            workspace_id=ws.id,
+            version=ws.version,
+            content=ws.content,
+            content_sha256=ws.content_sha256,
+            note="终审锁定版本快照",
+            created_by=user_id,
+        )
+        db.add(ver)
+        db.flush()
+    return ver
+
+
+def _graph_snapshot_values(compiled, config: dict) -> dict:
+    try:
+        snapshot = compiled.get_state(config)
+    except Exception:  # noqa: BLE001 快照读取失败时回退数据库草稿查询
+        return {}
+    values = getattr(snapshot, "values", None)
+    return values if isinstance(values, dict) else {}
 
 
 @router.post("/workbench/cases/{case_id}/approve", summary="律师终审（通过/驳回，恢复编排执行）")
@@ -182,24 +246,11 @@ def approve(
     if body.action == "rejected" and not body.comments.strip():
         raise DomainError("驳回必须填写批注", code="COMMENTS_REQUIRED")
 
-    from backend.app.audit.service import write_audit
-
-    write_audit(
-        db,
-        trace_id=getattr(request.state, "trace_id", None),
-        actor_id=user.id,
-        action="LAWYER_APPROVED" if body.action == "approved" else "LAWYER_REJECTED",
-        resource_type="case",
-        resource_id=case_id,
-        detail={"comments": body.comments[:200], "reviewer_id": body.reviewer_id or user.id},
-    )
-    db.commit()
-
-    decision = {
-        "action": body.action,
-        "comments": body.comments.strip(),
-        "reviewer_id": body.reviewer_id or user.id,
-    }
+    trace_id = getattr(request.state, "trace_id", None)
+    expected = body.expected_content_sha256.strip()
+    case = db.get(Case, case_id)
+    if not case:
+        raise DomainError("案件不存在", code="CASE_NOT_FOUND")
 
     from langgraph.types import Command
 
@@ -207,6 +258,137 @@ def approve(
 
     compiled = get_compiled_graph()
     config = {"configurable": {"thread_id": f"case-{case_id}"}}
+
+    decision = {
+        "action": body.action,
+        "comments": body.comments.strip(),
+        "reviewer_id": body.reviewer_id or user.id,
+    }
+    warnings: list[str] = []
+    ws: DocumentWorkspace | None = None
+
+    if body.action == "approved":
+        if get_settings().is_production and not expected:
+            write_audit(
+                db,
+                trace_id=trace_id,
+                actor_id=user.id,
+                action="LAWYER_APPROVE_REJECTED_HASH_MISMATCH",
+                resource_type="case",
+                resource_id=case_id,
+                result="denied",
+                detail={"reason": "EXPECTED_HASH_REQUIRED_IN_PROD"},
+            )
+            db.commit()
+            raise DomainError("生产环境终审通过必须提供 expected_content_sha256", code="EXPECTED_HASH_REQUIRED")
+
+        values = _graph_snapshot_values(compiled, config)
+        gate = values.get("gate_result")
+        if isinstance(gate, dict) and gate.get("passed") is False:
+            write_audit(
+                db,
+                trace_id=trace_id,
+                actor_id=user.id,
+                action="LAWYER_APPROVE_REJECTED_GATE",
+                resource_type="case",
+                resource_id=case_id,
+                result="denied",
+                detail={"failed_gates": gate.get("failed_gates") or []},
+            )
+            db.commit()
+            raise DomainError("质量门禁未通过，禁止终审交付", code="GATE_NOT_PASSED")
+
+        ws = _latest_workspace(db, case_id, for_update=True)
+        draft_fallback = _latest_agent_result(db, case_id, "DraftAgent") or {}
+        graph_draft = values.get("draft_result") if isinstance(values.get("draft_result"), dict) else {}
+        draft_content = graph_draft.get("content") or draft_fallback.get("content") or ""
+        draft_doc_type = graph_draft.get("doc_type") or draft_fallback.get("doc_type") or "indictment"
+
+        candidate_hash = _candidate_hash(ws, draft_content)
+
+        if expected and expected != candidate_hash:
+            # 回滚可能未提交的锁变更；只提交拒绝审计，绝不 resume、绝不产生 delivery_id
+            db.rollback()
+            write_audit(
+                db,
+                trace_id=trace_id,
+                actor_id=user.id,
+                action="LAWYER_APPROVE_REJECTED_HASH_MISMATCH",
+                resource_type="case",
+                resource_id=case_id,
+                result="denied",
+                detail={
+                    "expected_content_sha256": expected,
+                    "actual_content_sha256": candidate_hash,
+                    "workspace_id": ws.id if ws else None,
+                },
+            )
+            db.commit()
+            raise DomainError("终稿哈希与当前待交付终稿不一致，禁止交付", code="FINAL_HASH_MISMATCH")
+
+        if ws is None:
+            ws = DocumentWorkspace(
+                case_id=case_id,
+                title=(case.title or "案件终稿")[:255],
+                doc_type=draft_doc_type,
+                content=draft_content,
+                version=1,
+                status="draft",
+                content_sha256=candidate_hash,
+                created_by=user.id,
+            )
+            db.add(ws)
+            db.flush()
+        ws.content_sha256 = hashlib.sha256(ws.content.encode("utf-8")).hexdigest()
+        ver = _ensure_version_snapshot(db, ws, user.id)
+        ws.status = "finalized"
+        ws.final_version_id = ver.id
+        ws.final_content_sha256 = ws.content_sha256
+        ws.finalized_by = user.id
+        ws.finalized_at = utcnow()
+
+        if not expected:
+            warnings.append("未传 expected_content_sha256，已按服务端当前锁定终稿哈希放行（非生产兼容模式）")
+
+        write_audit(
+            db,
+            trace_id=trace_id,
+            actor_id=user.id,
+            action="DOC_WS_FINALIZE",
+            resource_type="document_workspace",
+            resource_id=ws.id,
+            detail={
+                "case_id": case_id,
+                "version": ws.version,
+                "content_sha256": ws.final_content_sha256,
+                "version_id": ws.final_version_id,
+                "source": "workbench_approve",
+            },
+        )
+        decision.update(
+            {
+                "workspace_id": ws.id,
+                "final_version_id": ws.final_version_id,
+                "final_content_sha256": ws.final_content_sha256,
+                "expected_content_sha256": expected or ws.final_content_sha256,
+            }
+        )
+
+    write_audit(
+        db,
+        trace_id=trace_id,
+        actor_id=user.id,
+        action="LAWYER_APPROVED" if body.action == "approved" else "LAWYER_REJECTED",
+        resource_type="case",
+        resource_id=case_id,
+        detail={
+            "comments": body.comments[:200],
+            "reviewer_id": body.reviewer_id or user.id,
+            **({"final_content_sha256": ws.final_content_sha256, "workspace_id": ws.id} if ws else {}),
+        },
+    )
+    db.commit()
+
     try:
         result = compiled.invoke(Command(resume=decision), config=config)
     except Exception as e:
@@ -230,14 +412,22 @@ def approve(
         PIPELINE_OUTCOME.labels("delivered" if delivered else "rejected").inc()
     except Exception:  # noqa: BLE001, S110
         pass
+    db.refresh(case)
+    case_status = (result.get("caseops_result") or {}).get("case_status") or (
+        case.status.value if hasattr(case.status, "value") else str(case.status)
+    )
     return {
         "case_id": case_id,
         "action": body.action,
         "delivered": delivered,
         "delivery_id": delivery.get("delivery_id"),
-        "case_status": (result.get("caseops_result") or {}).get("case_status"),
+        "content_sha256": delivery.get("content_sha256"),
+        "workspace_id": delivery.get("workspace_id") or (ws.id if ws else None),
+        "doc_version_id": delivery.get("doc_version_id"),
+        "case_status": case_status,
         "agents_done": result.get("agents_done", []),
         "followup_id": followup_id,
+        "warnings": warnings,
     }
 
 

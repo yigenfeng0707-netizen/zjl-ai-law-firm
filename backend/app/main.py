@@ -169,6 +169,7 @@ def create_app() -> FastAPI:
             "SUGGESTION_ALREADY_DECIDED",
             "EVIDENCE_RETRY_STATE_INVALID",
             "TENANT_EXISTS",
+            "FINAL_HASH_MISMATCH",
         ):
             status = 409
         elif exc.code in (

@@ -12,6 +12,7 @@ interface Detail {
   force_manual: boolean
   agents: Record<string, any>
   delivery: any
+  content_sha256?: string
 }
 
 const RISK_COLOR: Record<string, string> = {
@@ -110,10 +111,16 @@ export function CaseDetail() {
   }, [caseId])
 
   const approve = async () => {
+    setErr('')
     if (action === 'rejected' && !comments.trim()) { setMsg('驳回必须填写批注'); return }
     try {
-      const b = await api.post(`/workbench/cases/${caseId}/approve`, { action, comments })
-      setMsg(b.delivered ? `✅ 已批准并交付（${b.delivery_id}），案件状态：${b.case_status}` : `已记录：${b.action}`)
+      const body: Record<string, string> = { action, comments }
+      if (action === 'approved' && d?.content_sha256) body.expected_content_sha256 = d.content_sha256
+      const b = await api.post(`/workbench/cases/${caseId}/approve`, body)
+      const warn = b.warnings?.length ? `（提示：${b.warnings.join('；')}）` : ''
+      setMsg((b.delivered ? `✅ 已批准并交付（${b.delivery_id}），案件状态：${b.case_status}` : `已记录：${b.action}`) + warn)
+      const fresh = await api.get<Detail>(`/workbench/cases/${caseId}`)
+      setD(fresh)
     } catch (e: any) { setErr(e.message) }
   }
 

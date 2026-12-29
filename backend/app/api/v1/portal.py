@@ -106,7 +106,39 @@ def _get_bound_case(db: Session, user: User, case_id: str, request: Request) -> 
 
 
 def _final_binding_valid(ws: DocumentWorkspace) -> bool:
-    return bool(ws.status == "finalized" and ws.final_content_sha256 and ws.content_sha256 == ws.final_content_sha256)
+    from hashlib import sha256
+
+    return bool(
+        ws.status == "finalized"
+        and ws.final_content_sha256
+        and ws.content_sha256 == ws.final_content_sha256
+        and sha256(ws.content.encode("utf-8")).hexdigest() == ws.content_sha256
+    )
+
+
+def _linked_delivery_id(db: Session, ws: DocumentWorkspace) -> str | None:
+    import json
+
+    from backend.app.models import AgentRun
+
+    rows = db.execute(
+        select(AgentRun.result_json)
+        .where(
+            AgentRun.case_id == ws.case_id,
+            AgentRun.agent_name == "DeliveryAgent",
+            AgentRun.status == "success",
+        )
+        .order_by(AgentRun.started_at.desc())
+        .limit(10)
+    ).scalars()
+    for raw in rows:
+        try:
+            dlv = (json.loads(raw or "{}") or {}).get("delivery_result") or {}
+        except (ValueError, TypeError):
+            continue
+        if dlv.get("content_sha256") == ws.final_content_sha256 and dlv.get("workspace_id") in (None, ws.id):
+            return dlv.get("delivery_id")
+    return None
 
 
 def _get_portal_doc(db: Session, user: User, ws_id: str, request: Request) -> tuple[DocumentWorkspace, Case]:
@@ -316,6 +348,7 @@ def view_my_final_document(
         "version": ws.version,
         "content": ws.content,
         "content_sha256": ws.final_content_sha256,
+        "delivery_id": _linked_delivery_id(db, ws),
         "finalized_at": ws.finalized_at.isoformat() if ws.finalized_at else None,
         "disclaimer": CLIENT_DISCLAIMER,
     }
