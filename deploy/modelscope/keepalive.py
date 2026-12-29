@@ -37,6 +37,10 @@ def main() -> int:
                 return 0
             time.sleep(15)
 
+    if status != "Running" and status not in HEAL_STATES:
+        print(f"[keepalive] state {status} is not a known idle/failed state, skip", flush=True)
+        return 0
+
     print("[keepalive] triggering self-heal deploy", flush=True)
     dcode, ddata = openapi("POST", f"/studios/{owner}/{repo}/deploy", token)
     print(f"[keepalive] deploy http={dcode} body={str(ddata)[:160]}", flush=True)

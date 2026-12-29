@@ -55,9 +55,9 @@ jobs:
         working-directory: studio
         run: |
           git config --global --unset-all credential.helper || true
+          git init -b master
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git init -b master
           git add -A
           git commit -m "deploy: ${GITHUB_SHA}"
           git remote add modelscope "https://oauth2:${MS_TOKEN}@www.modelscope.cn/studios/${MS_OWNER}/${MS_REPO_NAME}.git"
