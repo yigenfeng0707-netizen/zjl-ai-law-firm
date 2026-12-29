@@ -1,0 +1,69 @@
+{
+  "generated_at": "2026-12-29 12:20:39 +0800",
+  "task_id": "D0-06",
+  "shellcheck": {
+    "version": "0.10.0",
+    "binary_source": "GitHub koalaman/shellcheck v0.10.0 release (official windows zip)",
+    "command": "shellcheck -s bash -e SC2029 ops/deploy/deploy_prod.sh ops/deploy/rollback_prod.sh",
+    "exit_code": 0,
+    "stdout": "",
+    "stderr": "",
+    "sc2029_note": "SC2029 为 info 级提示（ssh_prod 封装将命令串在客户端展开），属该脚本既有设计模式，非错误/警告；不加 -e 时实测仅 SC2029 1 条 info、0 error 0 warning。",
+    "docker_hub_attempt_note": "曾尝试 docker pull koalaman/shellcheck:stable，因本机 Docker 无外网代理无法访问 registry-1.docker.io，改用官方 GitHub Release 二进制完成真实 ShellCheck。"
+  },
+  "sandbox_environment": {
+    "bash": "C:\\Program Files\\Git\\bin\\bash.exe (MSYS Git Bash，非 WSL bash)",
+    "mocks": [
+      "ssh（拦截所有调用写 ssh.log；bash -s 调用转本地 mock 环境执行）",
+      "docker（写 docker.log）",
+      "curl",
+      "tar"
+    ],
+    "real_remote_calls": 0,
+    "msys_path_quirk_resolved": "MSYS 启动会将 /usr/bin 插到继承 PATH 最前，测试在 bash -c 启动后显式 export PATH=mockbin:$PATH 确保 mock ssh 100% 命中",
+    "real_bug_found_and_fixed": "远端 bash -s 脚本中 docker compose 等未重定向 stdin 的外部命令会吃掉后续脚本行导致半回滚静默 exit 0；已全部加 </dev/null 并在沙箱复测完整跑通 4/4 步"
+  },
+  "assertions": {
+    "missing_confirm_env_nonzero_exit_zero_ssh": true,
+    "prod_default_host_rejects_staging_confirm_zero_ssh": true,
+    "skip_tests_or_backup_without_emergency_change_id_rejected": true,
+    "skip_with_emergency_change_id_allowed_and_banner_logged": true,
+    "rollback_up_api_worker_beat_and_health_waits": true,
+    "rollback_default_keeps_snapshot_prune_flag_deletes": true,
+    "current_sha_aligned_from_previous_sha": true,
+    "no_db_alembic_downgrade_in_script_logic": true
+  },
+  "unit_tests": [
+    {
+      "name": "tests.unit.test_d06_release_sandbox.TestReleaseRollbackSandbox::test_missing_confirm_env_exits_nonzero_with_zero_ssh",
+      "status": "passed",
+      "time_s": 0.459
+    },
+    {
+      "name": "tests.unit.test_d06_release_sandbox.TestReleaseRollbackSandbox::test_prod_default_host_rejects_staging_confirm_with_zero_ssh",
+      "status": "passed",
+      "time_s": 0.179
+    },
+    {
+      "name": "tests.unit.test_d06_release_sandbox.TestReleaseRollbackSandbox::test_skip_tests_or_backup_requires_emergency_change_id",
+      "status": "passed",
+      "time_s": 2.44
+    },
+    {
+      "name": "tests.unit.test_d06_release_sandbox.TestReleaseRollbackSandbox::test_rollback_restores_api_worker_beat_and_keeps_snapshot_by_default",
+      "status": "passed",
+      "time_s": 3.539
+    },
+    {
+      "name": "tests.unit.test_d06_release_sandbox.TestReleaseRollbackSandbox::test_rollback_prune_snapshot_only_when_explicit_flag",
+      "status": "passed",
+      "time_s": 3.579
+    },
+    {
+      "name": "tests.unit.test_d06_release_sandbox.TestReleaseRollbackSandbox::test_scripts_have_no_db_alembic_downgrade_in_logic",
+      "status": "passed",
+      "time_s": 0.062
+    }
+  ],
+  "verdict": "PASS"
+}

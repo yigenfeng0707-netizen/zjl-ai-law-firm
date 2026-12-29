@@ -1,0 +1,75 @@
+{
+  "generated_at": "2026-12-29 12:20:39 +0800",
+  "env_example": ".env.example",
+  "settings_fields_total": 102,
+  "settings_fields_present_in_env_example": 102,
+  "coverage_pct": 100.0,
+  "missing_fields": [],
+  "celery_prefetch_multiplier_value": "8",
+  "forbidden_tokens_scan": {
+    "antdigital_present": false,
+    "minekuai_present": false,
+    "glm4_present": false,
+    "embedding3_present": false
+  },
+  "key_fields_value_check": {
+    "SECRET_KEY": "placeholder",
+    "MINIO_ACCESS_KEY": "placeholder",
+    "MINIO_SECRET_KEY": "placeholder",
+    "FIELD_ENC_KEY": "empty",
+    "LLM_API_KEY": "empty",
+    "LLM_LOW_KEY": "empty",
+    "LLM_MID_KEY": "empty",
+    "LLM_HIGH_KEY": "empty",
+    "LLM_FALLBACK_KEY": "empty",
+    "LLM_FALLBACK2_KEY": "empty",
+    "LLM_EMBED_KEY": "empty",
+    "ALIPAY_APP_PRIVATE_KEY": "empty",
+    "ALIPAY_PUBLIC_KEY": "empty"
+  },
+  "key_fields_all_empty_or_placeholder": true,
+  "llm_baseline": {
+    "low": "u2-flash",
+    "mid": "u2-med",
+    "high": "u2",
+    "embed": "BAAI/bge-m3",
+    "api_base": "https://maas-api.unisound.com/v1",
+    "embed_base": "https://api.siliconflow.cn/v1",
+    "budget_fail_closed_default": "false"
+  },
+  "tenant_example_check": {
+    "path": "ops/deploy/env.tenant.example",
+    "glm4_present": false,
+    "embedding3_present": false,
+    "antdigital_present": false,
+    "embed_model": "BAAI/bge-m3"
+  },
+  "unit_tests": [
+    {
+      "name": "tests.unit.test_d03_d04_env_budget::test_env_example_covers_100_percent_settings_and_clean_endpoints",
+      "status": "passed",
+      "time_s": 0.031
+    },
+    {
+      "name": "tests.unit.test_d03_d04_env_budget::test_budget_exceeded_raises_and_zero_http_calls",
+      "status": "passed",
+      "time_s": 0.03
+    },
+    {
+      "name": "tests.unit.test_d03_d04_env_budget::test_budget_redis_error_fail_closed_blocks_without_http",
+      "status": "passed",
+      "time_s": 0.027
+    },
+    {
+      "name": "tests.unit.test_d03_d04_env_budget::test_budget_redis_error_fail_open_allows_and_logs_warning",
+      "status": "passed",
+      "time_s": 0.05
+    },
+    {
+      "name": "tests.unit.test_d03_d04_env_budget::test_secret_sensitivity_fallback_never_points_to_public_domain",
+      "status": "passed",
+      "time_s": 0.033
+    }
+  ],
+  "verdict": "PASS"
+}

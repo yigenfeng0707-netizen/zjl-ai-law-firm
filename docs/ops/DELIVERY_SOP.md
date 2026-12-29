@@ -104,7 +104,7 @@ curl -fsS http://127.0.0.1:8799/api/v1/health
 ```bash
 # 准备租户配置覆盖文件 firm2_config.json（可选）：
 # {"brand_name":"XX律所","seal_org_name":"XX律师事务所","seal_no":"真实备案号",
-#  "knowledge_modules":{"rag":true},"model_overrides":{"llm_low_model":"glm-4-flash"}}
+#  "knowledge_modules":{"rag":true},"model_overrides":{"llm_low_model":"u2-flash"}}
 
 python scripts/provision_tenant.py \
   --base-url http://127.0.0.1:8799 \
@@ -154,6 +154,12 @@ python scripts/provision_tenant.py \
 
 ### 6.2 回滚规程（SLO ≤5 分钟）
 - **代码回滚（默认路径，DB 保持当前版本）**：`git checkout <上一个稳定tag>` 或使用上一版镜像 tag 重启 `api/worker/beat`（`PREBUILT_IMAGE=<旧镜像>` 或 `docker compose up -d --no-deps --force-recreate api`）。通常 30–90 秒完成。
+- **一键回滚脚本安全门禁（2026-12-29 加固，`ops/deploy/rollback_prod.sh`）**：
+  - 必须显式设置目标环境确认：`CONFIRM_TARGET_ENV=staging ZJL_PROD_HOST=<staging主机> bash ops/deploy/rollback_prod.sh`；默认生产主机 `root@47.98.35.86` 仅允许 `CONFIRM_TARGET_ENV=prod`，未确认或环境不匹配立即退出码 1 且 **0 次 ssh**。
+  - 恢复时同时拉起并等待 `api`、`worker`、`beat` 三服务健康（beat 兼容 `healthy` 或 `running` 判定，且 `docker-compose.prod.yml` 已补 beat healthcheck）；宿主机恢复后才做 nginx 与 Web 健康复核。
+  - **默认保留 `releases/<ts>` 快照目录**（供二次回滚与事后审计），仅显式传 `--prune-snapshot` 才清理；回滚后将快照 `previous_sha`（或 `release.txt` git_sha）对齐写入 `releases/.current_sha` 并打印。
+  - 脚本逻辑中**绝不包含数据库 `alembic downgrade`**；远端 `bash -s` 内所有外部命令均 `</dev/null` 重定向，避免外部命令吞吃后续脚本行导致半回滚。
+  - 同理 `deploy_prod.sh` 要求匹配的 `CONFIRM_TARGET_ENV`（默认生产 host 必须为 `prod`）；`SKIP_TESTS=1` 或 `SKIP_BACKUP=1` 在非紧急场景一律拒绝，紧急变更须显式提供 `EMERGENCY_CHANGE_ID=<工单号>` 并打印醒目告警。
 - **多租户迁移 `0012` 的数据库回退约束（重要）**：
   - 仅在业务允许丢弃“升级后新建的非 `default` 租户业务数据”时才执行 `alembic downgrade 0011_r3_evidence_portal`（downgrade 会删除各业务表 `tenant_id` 列并 drop `tenants` 表，且 `llm_usage_records.tenant_id` 被保留）。
   - **回退前强制预检 SQL**（若存在跨租户相同 `case_no` 或只想回退单所模式，必须先处理）：
@@ -221,3 +227,8 @@ python scripts/unit_economics_r4.py \
   1. 一级/二级兜底若返回 `402 Insufficient balance` 即欠费失效，必须立即换可用节点并实跑验证（本机 `.env` 原一级兜底 antdigital 已 402 欠费，本地已切换为官方云知声 `u2-flash` / `u2` 双兜底；**生产服务器 `.env` 需在下次维护窗口同步排查 402 欠费项**）；
   2. `rag.embed()` 在生产无 Mock 回退：若 `/embeddings` 报 `剩余额度: ¥0` 或本地 Ollama 未启动，知识检索/向量化会直接抛 `EMBED_UNAVAILABLE`，上线验收必须单独实测一次向量接口而非只看聊天接口；
   3. Windows 本机调试 Celery 不要用默认 `prefork`（billiard 报 `WinError 6`），加 `-P threads` 或 `-P solo`；Linux 容器生产保持默认 prefork。
+- **环境模板基线（2026-12-29 D0-03 对齐）**：`.env.example` 与 `ops/deploy/env.tenant.example` 已覆盖 `Settings.model_fields` 100% 字段（含 `CELERY_PREFETCH_MULTIPLIER=8`），默认模型改为云知声 `u2-flash`/`u2-med`/`u2`（`https://maas-api.unisound.com/v1`）与硅基流动向量 `BAAI/bge-m3`（`https://api.siliconflow.cn/v1`，1024 维），不含 `antdigital`/`minekuai`/`glm-4-*`/`embedding-3` 欠费或过时默认。
+- **LLM 日 token 预算与 fail-closed 护栏（SPEC SEC-04 / DS-03）**：
+  - `LLM_DAILY_TOKEN_BUDGET`（默认 `2000000`，`0` 表示不启用预算上限）：当 Redis 计数达到上限时，在任何 HTTP 请求发出前抛 `DomainError(code="LLM_BUDGET_EXCEEDED")`。
+  - Redis 读取异常时默认 `LLM_BUDGET_FAIL_CLOSED=false`：打印 `llm_budget_redis_unavailable_fail_open` warning 并放行（兼容本地开发/测试，存在超支风险）。
+  - **生产建议**：在确认 Redis 高可用与告警接入后，设置非零 `LLM_DAILY_TOKEN_BUDGET` 且 `LLM_BUDGET_FAIL_CLOSED=true`——此时 Redis 异常将抛 `LLM_BUDGET_UNAVAILABLE` 拒绝调用（fail-closed 防超支）。

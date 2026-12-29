@@ -16,6 +16,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 INCLUDE_PATHS = (
+    ".env.example",
     "pyproject.toml",
     "README.md",
     "alembic.ini",
@@ -43,7 +44,7 @@ def _iter_files(root: Path, include_dist: bool):
         for f in candidates:
             rel_posix = f.relative_to(root).as_posix()
             parts = set(f.relative_to(root).parts)
-            if parts & EXCLUDE_DIRS or f.name.startswith(".env"):
+            if parts & EXCLUDE_DIRS or (f.name.startswith(".env") and f.name != ".env.example"):
                 continue
             yield rel_posix, f
     if include_dist and (root / "frontend" / "dist").exists():

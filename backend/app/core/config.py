@@ -51,9 +51,9 @@ class Settings(BaseSettings):
     field_enc_key: str = ""  # 留空时开发环境自动生成；生产必须固定
 
     # ---- 模型路由层 ----
-    llm_low_model: str = "glm-4-flash"
-    llm_mid_model: str = "glm-4-air"
-    llm_high_model: str = "glm-4-plus"
+    llm_low_model: str = "u2-flash"
+    llm_mid_model: str = "u2-med"
+    llm_high_model: str = "u2"
     llm_api_base: str = ""
     llm_api_key: str = ""
     # 分档独立网关（留空则回落到共享 llm_api_base/llm_api_key）
@@ -76,11 +76,12 @@ class Settings(BaseSettings):
     llm_private_enabled: bool = False
     llm_private_base: str = "http://localhost:11434/v1"
     llm_private_model: str = "qwen2.5:14b"
-    llm_embed_model: str = "embedding-3"  # RAG 向量模型（OpenAI 兼容 /embeddings）
+    llm_embed_model: str = "BAAI/bge-m3"  # RAG 向量模型（OpenAI 兼容 /embeddings）
     llm_embed_base: str = ""  # 向量端点独立配置（留空回落 llm_api_base；本地 Ollama 零公域外流）
     llm_embed_key: str = ""
     llm_timeout_seconds: float = 60.0  # 单次 LLM 调用超时（SPEC SRE-04）
     llm_daily_token_budget: int = 2_000_000  # 全局每日 token 预算（0=不限；SPEC SEC-04）
+    llm_budget_fail_closed: bool = False  # Redis 预算读取异常时是否拒绝调用（生产建议 true）
 
     # ---- 北大法宝 MCP（外部权威法规/案例数据源，方案见 docs/upgrade/PLAN_KB_OPS_EVAL_PKULAW.md §3）----
     pkulaw_enabled: bool = False

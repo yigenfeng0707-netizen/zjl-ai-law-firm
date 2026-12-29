@@ -1,0 +1,80 @@
+{
+  "generated_at": "2026-12-29 12:20:39 +0800",
+  "task_id": "D0-07",
+  "create_subprocess": {
+    "command": "python -m backend.app.audit.anchor create --out-dir <temp>",
+    "exit_code": 0,
+    "chain_intact": true,
+    "chain_count": null,
+    "anchor_id": null,
+    "anchor_sha256": "e98109f0a19b0a94b64772b1d6510b2dc5ac1ce913b3b4dd6165a6641d86311b"
+  },
+  "offline_verify_normal": {
+    "command": "python -m backend.app.audit.anchor verify <anchor_file> (无 DATABASE_URL 可用，指向 127.0.0.1:1 不存在库，证明纯离线不连库)",
+    "exit_code": 0,
+    "stdout_json": {
+      "valid": true,
+      "hash_valid": true,
+      "signature_valid": true,
+      "db_record_match": null,
+      "db_chain_intact": null
+    }
+  },
+  "offline_verify_tampered_anchor_sha256": {
+    "exit_code": 1,
+    "stdout_json": {
+      "valid": false,
+      "hash_valid": false,
+      "signature_valid": false,
+      "db_record_match": null,
+      "db_chain_intact": null
+    }
+  },
+  "offline_verify_tampered_signature": {
+    "exit_code": 1,
+    "stdout_json": {
+      "valid": false,
+      "hash_valid": true,
+      "signature_valid": false,
+      "db_record_match": null,
+      "db_chain_intact": null
+    }
+  },
+  "postmortem_template": {
+    "path": "ops/postmortems/TEMPLATE.md",
+    "exists": true,
+    "fields": [
+      "事件 ID",
+      "事件等级",
+      "时间线",
+      "影响面",
+      "根因",
+      "恢复动作",
+      "改进项 Owner 与截止日期",
+      "复盘签字"
+    ]
+  },
+  "unit_tests": [
+    {
+      "name": "tests.unit.test_d05_d07_hygiene_anchor::test_repo_tracked_files_env_and_secret_hygiene",
+      "status": "passed",
+      "time_s": 0.294
+    },
+    {
+      "name": "tests.unit.test_d05_d07_hygiene_anchor::test_delivery_bundle_excludes_env_except_template",
+      "status": "passed",
+      "time_s": 0.233
+    },
+    {
+      "name": "tests.unit.test_d05_d07_hygiene_anchor::test_offline_anchor_cli_no_db_verify_and_tamper_exit_codes",
+      "status": "passed",
+      "time_s": 9.017
+    },
+    {
+      "name": "tests.unit.test_d05_d07_hygiene_anchor::test_postmortem_template_fields",
+      "status": "passed",
+      "time_s": 0.411
+    }
+  ],
+  "verdict": "PASS"
+}

@@ -265,7 +265,11 @@ class ModelRouter:
         return f"zjl:llm:tokens:{date.today().isoformat()}"
 
     def _enforce_budget(self) -> None:
-        """全局日 token 预算护栏（SPEC SEC-04）；Redis 不可用时放行（不阻断业务）"""
+        """全局日 token 预算护栏（SPEC SEC-04 / DS-03）。
+
+        默认 Redis 异常时记录 warning 放行（保持开发/测试兼容）；
+        LLM_BUDGET_FAIL_CLOSED=true 时抛 LLM_BUDGET_UNAVAILABLE 拒绝调用（生产建议开启）。
+        """
         budget = int(getattr(self.settings, "llm_daily_token_budget", 0) or 0)
         if budget <= 0:
             return
@@ -273,7 +277,15 @@ class ModelRouter:
             from backend.app.security.redis_client import get_redis
 
             used = int(get_redis().get(self._budget_key()) or 0)
-        except Exception:  # noqa: BLE001
+        except Exception as e:  # noqa: BLE001
+            if bool(getattr(self.settings, "llm_budget_fail_closed", False)):
+                from backend.app.core.utils import DomainError
+
+                raise DomainError(
+                    "预算计数存储（Redis）不可用，按 fail-closed 策略拒绝本次 LLM 调用",
+                    code="LLM_BUDGET_UNAVAILABLE",
+                ) from e
+            logger.warning("llm_budget_redis_unavailable_fail_open error=%.200s", str(e)[:200])
             return
         if used >= budget:
             from backend.app.core.utils import DomainError

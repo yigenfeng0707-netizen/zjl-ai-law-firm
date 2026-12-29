@@ -59,6 +59,7 @@
    ```bash
    ZJL_PROD_HOST=root@<staging-ip> ZJL_PROD_DIR=/opt/zjl-law-staging \
    ZJL_HEALTH_URL=https://<staging-domain>/api/v1/health \
+   ZJL_TARGET_ENV=staging CONFIRM_TARGET_ENV=staging \
      bash ops/deploy/deploy_prod.sh
    ```
 4. 在 staging 跑冒烟：`bash ops/deploy/smoke_prod.sh`（设置同样环境变量）并记录结果。
@@ -77,12 +78,12 @@
 正式发布：
 
 ```bash
-BUILD_FRONTEND=1 bash ops/deploy/deploy_prod.sh
+BUILD_FRONTEND=1 CONFIRM_TARGET_ENV=prod bash ops/deploy/deploy_prod.sh
 ```
 
 脚本会：
 - 在 `releases/<时间戳>/` 保存上一版镜像 tag、代码/静态产物快照、`previous_sha`；
-- 发布前自动执行 `ops/backup/backup_prod.sh`（`SKIP_BACKUP=1` 可跳过但高风险）；
+- 发布前自动执行 `ops/backup/backup_prod.sh`（非紧急禁止 `SKIP_BACKUP=1`/`SKIP_TESTS=1`，紧急变更须显式附 `EMERGENCY_CHANGE_ID=<工单号>`）；
 - 在 `docker compose run --rm --no-deps api alembic upgrade head` 执行迁移；迁移失败时旧容器仍在线；
 - 重启 api/worker、重载 nginx、等待 healthy、校验公网健康；
 - 更新 `releases/.current_sha` 与 `release.txt`。
@@ -90,7 +91,7 @@ BUILD_FRONTEND=1 bash ops/deploy/deploy_prod.sh
 回滚演练（需安排窗口）：
 
 ```bash
-bash ops/deploy/rollback_prod.sh
+CONFIRM_TARGET_ENV=prod bash ops/deploy/rollback_prod.sh   # staging 演练则用 CONFIRM_TARGET_ENV=staging ZJL_TARGET_ENV=staging
 ```
 
 注意：
@@ -205,7 +206,7 @@ bash ops/deploy/rollout_kb_prod.sh
 
 - [ ] 生产机快照/备份已完成，发布窗口已通知
 - [ ] `bash ops/deploy/preflight.sh` 通过；单测 191+ 通过
-- [ ] `BUILD_FRONTEND=1 bash ops/deploy/deploy_prod.sh` 成功（含迁移 0005、备份）
+- [ ] `BUILD_FRONTEND=1 CONFIRM_TARGET_ENV=prod bash ops/deploy/deploy_prod.sh` 成功（含迁移 0005、备份）
 - [ ] `bash ops/deploy/smoke_prod.sh` 通过
 - [ ] `bash ops/deploy/rollout_kb_prod.sh` 通过，报告 `RESULT: PASS` 已归档
 - [ ] `/admin/kb` 浏览器端双人复核实操完成并留审计

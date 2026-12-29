@@ -135,6 +135,12 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import os,sys; pids=[p for p in os.listdir('/proc') if p.isdigit() and int(p) not in (os.getpid(),os.getppid())]; ok=any('celery' in open('/proc/'+p+'/cmdline','rb').read().decode() and 'beat' in open('/proc/'+p+'/cmdline','rb').read().decode() for p in pids); sys.exit(0 if ok else 1)\""]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     mem_limit: 96m
     networks: [zjl-net]
 

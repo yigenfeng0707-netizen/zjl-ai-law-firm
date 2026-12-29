@@ -26,7 +26,8 @@ def test_build_delivery_bundle_excludes_env_and_manifest_matches(tmp_path):
 
     with zipfile.ZipFile(out) as zf:
         names = zf.namelist()
-        assert ".env" not in names and not any(n.startswith(".env.") for n in names)
+        assert ".env" not in names and not any(n.startswith(".env.") and n != ".env.example" for n in names)
+        assert ".env.example" in names
         manifest_text = zf.read("MANIFEST.sha256").decode("utf-8")
         manifest = {path: sha for sha, path in (line.split("  ", 1) for line in manifest_text.strip().splitlines())}
         assert len(manifest) == info["file_count"]

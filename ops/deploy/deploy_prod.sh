@@ -6,8 +6,8 @@
 # 可选环境变量：
 #   ZJL_PROD_HOST=root@47.98.35.86   ZJL_PROD_DIR=/opt/zjl-law-firm
 #   BUILD_FRONTEND=1   发布前执行前端构建（cd frontend && npm run build）
-#   SKIP_TESTS=1       跳过单测（紧急发布用，不推荐）
-#   SKIP_BACKUP=1      跳过部署前数据库备份（不推荐）
+#   CONFIRM_TARGET_ENV=prod|staging   必填：显式确认目标环境（默认生产 host 必须为 prod，staging 须 ZJL_TARGET_ENV=staging）
+#   EMERGENCY_CHANGE_ID=<工单号>      设置后才允许 SKIP_TESTS=1 / SKIP_BACKUP=1（非紧急禁止跳过并打印告警）
 #   SKIP_MIGRATE=1     跳过 alembic 升级（仅紧急回退用）
 #   SKIP_PREFLIGHT=1   跳过本地预检（不推荐）
 #
@@ -20,6 +20,35 @@ DIR="${ZJL_PROD_DIR:-/opt/zjl-law-firm}"
 HEALTH_URL="${ZJL_HEALTH_URL:-https://dash.opcopcos.cn/api/v1/health}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
+
+# ---- 发布目标环境显式确认（防本机误执行默认参数打到生产）----
+DEFAULT_PROD_HOST="root@47.98.35.86"
+TARGET_ENV="${ZJL_TARGET_ENV:-}"
+if [ -z "$TARGET_ENV" ]; then
+  if [ "$HOST" = "$DEFAULT_PROD_HOST" ]; then TARGET_ENV="prod"; else TARGET_ENV="staging"; fi
+fi
+if [ "$TARGET_ENV" != "prod" ] && [ "$TARGET_ENV" != "staging" ]; then
+  echo "ERROR: ZJL_TARGET_ENV 仅允许 prod 或 staging（当前: '$TARGET_ENV'）" >&2
+  exit 1
+fi
+if [ "$HOST" = "$DEFAULT_PROD_HOST" ] && [ "$TARGET_ENV" != "prod" ]; then
+  echo "ERROR: 默认生产主机 $DEFAULT_PROD_HOST 不允许声明为 staging 目标" >&2
+  exit 1
+fi
+if [ "${CONFIRM_TARGET_ENV:-}" != "$TARGET_ENV" ]; then
+  echo "ERROR: 发布目标环境确认失败：目标 HOST=$HOST 对应环境=$TARGET_ENV，须显式设置 CONFIRM_TARGET_ENV=$TARGET_ENV 后重试" >&2
+  exit 1
+fi
+echo "== 目标环境已确认: $TARGET_ENV ($HOST:$DIR) =="
+
+# ---- 非紧急禁止跳过单测/备份；紧急必须附变更工单号并醒目告警 ----
+if [ "${SKIP_TESTS:-0}" = "1" ] || [ "${SKIP_BACKUP:-0}" = "1" ]; then
+  if [ -z "${EMERGENCY_CHANGE_ID:-}" ]; then
+    echo "ERROR: 非紧急变更禁止 SKIP_TESTS=1 或 SKIP_BACKUP=1；如属紧急发布须显式设置 EMERGENCY_CHANGE_ID=<变更工单号>" >&2
+    exit 1
+  fi
+  echo "!!! 紧急变更模式 EMERGENCY_CHANGE_ID=${EMERGENCY_CHANGE_ID}：将跳过项 SKIP_TESTS=${SKIP_TESTS:-0} SKIP_BACKUP=${SKIP_BACKUP:-0}（须事后补测/补备份） !!!"
+fi
 
 SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=10)
 ssh_prod() { ssh "${SSH_OPTS[@]}" "$HOST" "$@"; }
@@ -89,13 +118,15 @@ ssh_prod "cd '$DIR' && docker compose -f docker-compose.prod.yml up -d api worke
 for i in \$(seq 1 24); do
   a=\$(docker inspect -f '{{.State.Health.Status}}' zjl-api 2>/dev/null || echo none)
   w=\$(docker inspect -f '{{.State.Health.Status}}' zjl-worker 2>/dev/null || echo none)
-  [ \"\$a\" = healthy ] && [ \"\$w\" = healthy ] && break
+  b=\$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' zjl-beat 2>/dev/null || echo none)
+  { [ \"\$b\" = healthy ] || [ \"\$b\" = running ]; } && [ \"\$a\" = healthy ] && [ \"\$w\" = healthy ] && break
   sleep 5
 done
 docker compose -f docker-compose.prod.yml ps --format '{{.Name}} {{.Status}}'
 a=\$(docker inspect -f '{{.State.Health.Status}}' zjl-api 2>/dev/null || echo none)
 w=\$(docker inspect -f '{{.State.Health.Status}}' zjl-worker 2>/dev/null || echo none)
-[ \"\$a\" = healthy ] && [ \"\$w\" = healthy ] || { echo 'ERROR: 容器未达 healthy'; exit 1; }"
+b=\$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' zjl-beat 2>/dev/null || echo none)
+[ \"\$a\" = healthy ] && [ \"\$w\" = healthy ] && { [ \"\$b\" = healthy ] || [ \"\$b\" = running ]; } || { echo 'ERROR: api/worker/beat 未达健康运行状态'; exit 1; }"
 
 echo "[7.5/8] 重载 Nginx（配置有误自动跳过，不中断服务）"
 ssh_prod "docker exec zjl-web nginx -t >/dev/null 2>&1 && docker exec zjl-web nginx -s reload && echo '  nginx reloaded' || echo '  ! nginx 配置校验失败，已跳过 reload'"

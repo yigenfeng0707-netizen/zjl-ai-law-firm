@@ -1,0 +1,84 @@
+{
+  "generated_at": "2026-12-29 12:20:39 +0800",
+  "task_id": "D0-02 / DS-01 E2E assertions",
+  "code_commit_sha": "034d2967a86ee8eed594533ebeb8f7761895a227",
+  "ci_run_id": "52446447476",
+  "ci_url": "https://github.com/yigenfeng0707-netizen/zjl-ai-law-firm/actions/runs/52446447476",
+  "ci_jobs_all_green": [
+    "lint",
+    "unit-test",
+    "security-scan",
+    "integration-test",
+    "build",
+    "e2e"
+  ],
+  "test_layer_honest_note": "按 SPEC §6 测试层说明执行：HTTP 层为真实 FastAPI TestClient（含 RBAC/Nonce 防重放/异常映射/审计落库），编排层为真实 build_production_graph + MemorySaver checkpoint + 真实 LawyerDeskAgent / DeliveryAgent / CaseOpsAgent；上游 11 个 LLM 节点与 finance/learning 用确定性 StubAgent 替代，断言全部来自真实 DB、HTTP 状态码与门户返回。非 Mock 编排对象的假证据（graph 本身真实编译执行到 lawyer_desk interrupt）。",
+  "local_unit_suite_total": {
+    "passed": 291,
+    "coverage_pct": 83.99
+  },
+  "targeted_junit_stats": {
+    "tests": 21,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "ds01_test_cases": [
+    {
+      "name": "tests.unit.test_ds01_delivery_binding.TestDS01DeliveryBinding::test_01_interrupt_then_approve_portal_visibility_tamper_and_audit",
+      "status": "passed",
+      "time_s": 5.245
+    },
+    {
+      "name": "tests.unit.test_ds01_delivery_binding.TestDS01DeliveryBinding::test_02_edit_after_finalize_with_old_hash_rejected_409_no_resume",
+      "status": "passed",
+      "time_s": 1.412
+    },
+    {
+      "name": "tests.unit.test_ds01_delivery_binding.TestDS01DeliveryBinding::test_03_approve_without_workspace_locks_graph_draft_and_nonprod_warning",
+      "status": "passed",
+      "time_s": 1.572
+    },
+    {
+      "name": "tests.unit.test_ds01_delivery_binding.TestDS01DeliveryBinding::test_04_production_requires_expected_hash",
+      "status": "passed",
+      "time_s": 1.211
+    },
+    {
+      "name": "tests.unit.test_ds01_delivery_binding.TestDS01DeliveryBinding::test_05_reject_flow_and_comments_required",
+      "status": "passed",
+      "time_s": 1.01
+    },
+    {
+      "name": "tests.unit.test_ds01_delivery_binding.TestDS01DeliveryBinding::test_06_gate_not_passed_rejects_approve_and_delivery_agent_refuses_wrong_lock",
+      "status": "passed",
+      "time_s": 0.954
+    }
+  ],
+  "d0_02_metrics": [
+    {
+      "metric": "1. 暂停时无 delivery_id、DeliveryAgent 未运行、case.status != delivered",
+      "passed": true
+    },
+    {
+      "metric": "2. approve 后 delivered=True、delivery_id 非空、case_status=delivered、16 个 Agent 覆盖",
+      "passed": true
+    },
+    {
+      "metric": "3. 绑定账号门户文书详情可见且 sha256(正文) == content_sha256 == 绑定哈希、关联 delivery_id 一致",
+      "passed": true
+    },
+    {
+      "metric": "4. 另一客户账号访问同一文书/案件/列表均 404（404 或 403 允许，实测 404）",
+      "passed": true
+    },
+    {
+      "metric": "5. 篡改工作稿正文后门户列表为空且详情 404，verify_chain ok=True broken=[]",
+      "passed": true
+    }
+  ],
+  "related_evidence": [
+    "quality/reports/ds01_hash_binding_unit.md",
+    "docs/upgrade/DS-01-report.md"
+  ]
+}
