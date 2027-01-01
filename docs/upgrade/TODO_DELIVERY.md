@@ -93,8 +93,8 @@
 - **探测脚本与单测**：`scripts/probe_prod_llm.py`（`--preset env|production-baseline`、`--require-200` 门禁退出码、`--out` 报告路径）；报告只写 key 的 sha256 前 12 位指纹，响应正文/错误片段统一脱敏，写盘前全文自检出现任一明文 key 即拒绝写盘；每条结果显式 `mock=false`。单测 `tests/unit/test_d1_03_llm_probe.py`（4 passed，覆盖脱敏、200 判定、退出码与基线目标）。
 - **基线探测（PASS）**：`quality/reports/prod_llm_key_probe_baseline_20270101.json` — 生产拟用基线 云知声 `u2-flash`(LOW, 962.4ms) / `u2-med`(MID, 825.4ms) / `u2`(HIGH, 1018.0ms) + 硅基流动 `BAAI/bge-m3`(EMBED, 1024 维非零向量, 98.9ms) 全部真实 HTTP 200、`mock=false`、返回非空正文；`/models` 可达（云知声 44 个模型、硅基流动 92 个模型）。
 - **当前本机 `.env` 探测（首轮 FAIL → 复测 PASS，如实披露）**：`prod_llm_key_probe_env_20270101.json` 首轮 MID（`discovery-api.intern-ai.org.cn` `deepseek-v4.1-flash-1017`）返回 HTTP 429 `rate_limit_exceeded`（`Channel rate limit reached for model`）；同配置约 4 分钟后复测 `prod_llm_key_probe_env_recheck_20270101.json` 四槽全部 200（`verdict=PASS`）。结论：该通道存在间歇性限流，不建议作为生产 MID 槽位；生产基线走云知声自研三档 + 硅基流动 `bge-m3`。
-- **未完成（EXT-03 未解锁，D1-03 保持 `[!]`）**：① 账号管理员 + 财务确认生产拟用 key 的额度/计费白名单并签字；② 书面确认生产配置不含 401/402/欠费 403 端点（`antdigital`/`minekuai` 失效端点已在 D0-03 从 `.env.example` 移除）；③ 本次为 2027-01-01 06:40 UTC 在 commit `d5558f5` 上的"生产候选"外部 HTTPS 探测（仅外部调用，不写库、不部署），非生产主机实测。
-- **CI 绑定**：脚本/单测/报告 commit 见下方证据入库记录（待回填 PR 与 CI run）。
+- **未完成（EXT-03 未解锁，D1-03 保持 `[!]`）**：① 账号管理员 + 财务确认生产拟用 key 的额度/计费白名单并签字；② 书面确认生产配置不含 401/402/欠费 403 端点（`antdigital`/`minekuai` 失效端点已在 D0-03 从 `.env.example` 移除）；③ 本次为 2027-01-01 06:40 UTC 在 commit `d5558f5` 上的"生产候选"外部 HTTPS 探测（仅外部调用，不写库、不部署），非生产主机实测；探测时脚本在工作区未提交，入库版仅经 `ruff format` 重排、无逻辑差异（单测 4 passed 复核）。
+- **CI 绑定**：脚本/单测/报告/本文档更新 commit `0e9ea2c`（PR #7，合并前与 `master` 同步提交 `6b35d2e`）；e2e 下载 flake 修复 commit `7b43b60` 已随 PR #6 合并为 `f11e647`（PR 上 5 项 `success` + `build` `skipped`；`master` push CI 与本 PR 合并后 CI run 见后续回填记录）。
 
 ---
 
