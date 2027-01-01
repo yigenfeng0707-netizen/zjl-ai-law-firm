@@ -94,7 +94,7 @@
 - **基线探测（PASS）**：`quality/reports/prod_llm_key_probe_baseline_20270101.json` — 生产拟用基线 云知声 `u2-flash`(LOW, 962.4ms) / `u2-med`(MID, 825.4ms) / `u2`(HIGH, 1018.0ms) + 硅基流动 `BAAI/bge-m3`(EMBED, 1024 维非零向量, 98.9ms) 全部真实 HTTP 200、`mock=false`、返回非空正文；`/models` 可达（云知声 44 个模型、硅基流动 92 个模型）。
 - **当前本机 `.env` 探测（首轮 FAIL → 复测 PASS，如实披露）**：`prod_llm_key_probe_env_20270101.json` 首轮 MID（`discovery-api.intern-ai.org.cn` `deepseek-v4.1-flash-1017`）返回 HTTP 429 `rate_limit_exceeded`（`Channel rate limit reached for model`）；同配置约 4 分钟后复测 `prod_llm_key_probe_env_recheck_20270101.json` 四槽全部 200（`verdict=PASS`）。结论：该通道存在间歇性限流，不建议作为生产 MID 槽位；生产基线走云知声自研三档 + 硅基流动 `bge-m3`。
 - **未完成（EXT-03 未解锁，D1-03 保持 `[!]`）**：① 账号管理员 + 财务确认生产拟用 key 的额度/计费白名单并签字；② 书面确认生产配置不含 401/402/欠费 403 端点（`antdigital`/`minekuai` 失效端点已在 D0-03 从 `.env.example` 移除）；③ 本次为 2027-01-01 06:40 UTC 在 commit `d5558f5` 上的"生产候选"外部 HTTPS 探测（仅外部调用，不写库、不部署），非生产主机实测；探测时脚本在工作区未提交，入库版仅经 `ruff format` 重排、无逻辑差异（单测 4 passed 复核）。
-- **CI 绑定**：脚本/单测/报告/本文档更新 commit `0e9ea2c`（PR #7，合并前与 `master` 同步提交 `6b35d2e`）；e2e 下载 flake 修复 commit `7b43b60` 已随 PR #6 合并为 `f11e647`（PR 上 5 项 `success` + `build` `skipped`；`master` push CI 与本 PR 合并后 CI run 见后续回填记录）。
+- **CI 绑定**：e2e 下载 flake 修复 commit `7b43b60` → PR #6（CI run `53102553210`：`lint`/`unit-test`/`security-scan`/`integration-test`/`e2e` 均 `success`，`build` 为 PR 事件 `skipped`）→ 合并 `f11e647`（`master` push CI run `53103000048` 6/6 `success`，ModelScope 部署 run `53103000013` `success`）。D1-03 探针脚本/单测/报告/TODO 更新 commit `0e9ea2c` + `11cb964`（PR #7，合并前同步 `master` 的 `6b35d2e`；CI run `53103106204` 5 项 `success` + `build` `skipped`）→ 合并 `9beb824`（`master` push CI run `53103513013` 6/6 `success`，ModelScope 部署 run `53103513046` `success`）。
 
 ---
 
