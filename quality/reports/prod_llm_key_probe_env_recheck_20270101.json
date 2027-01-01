@@ -1,0 +1,105 @@
+{
+  "report_type": "prod_llm_key_probe",
+  "label": "current-dotenv-recheck",
+  "preset": "env",
+  "executed_at": "2027-01-01T06:44:31.265274+00:00",
+  "commit_sha": "d5558f548ad79b2328c5834a65a033477ffb6520",
+  "env_target": "production-candidate-api-probe (external HTTPS calls only, no DB write)",
+  "mock": false,
+  "verdict": "PASS",
+  "require_200_passed": true,
+  "failed_slots": [],
+  "chat_endpoints_models_probe": [
+    {
+      "base": "https://www.mrouter.cn/v1",
+      "key_sha256_12": "ed0d4c0c5b35",
+      "http_status": 200,
+      "model_count": 144,
+      "error_snippet": null
+    },
+    {
+      "base": "https://discovery-api.intern-ai.org.cn/v1",
+      "key_sha256_12": "15c7662c12de",
+      "http_status": 200,
+      "model_count": 12,
+      "error_snippet": null
+    },
+    {
+      "base": "https://api.siliconflow.cn/v1",
+      "key_sha256_12": "d4c19ce27e91",
+      "http_status": 200,
+      "model_count": 92,
+      "error_snippet": null
+    }
+  ],
+  "results": [
+    {
+      "slot": "LOW",
+      "kind": "chat",
+      "base": "https://www.mrouter.cn/v1",
+      "model": "deepseek-v4-1-flash",
+      "key_sha256_12": "ed0d4c0c5b35",
+      "mock": false,
+      "http_status": 200,
+      "latency_ms": 2518.9,
+      "ok": true,
+      "content_preview": "正常",
+      "usage": {
+        "prompt_tokens": 230,
+        "completion_tokens": 31,
+        "total_tokens": 261
+      }
+    },
+    {
+      "slot": "MID",
+      "kind": "chat",
+      "base": "https://discovery-api.intern-ai.org.cn/v1",
+      "model": "deepseek-v4.1-flash-1017",
+      "key_sha256_12": "15c7662c12de",
+      "mock": false,
+      "http_status": 200,
+      "latency_ms": 268.6,
+      "ok": true,
+      "content_preview": "正常",
+      "usage": {
+        "prompt_tokens": 35,
+        "completion_tokens": 17,
+        "total_tokens": 52
+      }
+    },
+    {
+      "slot": "HIGH",
+      "kind": "chat",
+      "base": "https://discovery-api.intern-ai.org.cn/v1",
+      "model": "kimi-k3.1-pro",
+      "key_sha256_12": "15c7662c12de",
+      "mock": false,
+      "http_status": 200,
+      "latency_ms": 1467.6,
+      "ok": true,
+      "content_preview": "正常",
+      "usage": {
+        "prompt_tokens": 90,
+        "completion_tokens": 35,
+        "total_tokens": 125
+      }
+    },
+    {
+      "slot": "EMBED",
+      "kind": "embed",
+      "base": "https://api.siliconflow.cn/v1",
+      "model": "BAAI/bge-m3",
+      "key_sha256_12": "d4c19ce27e91",
+      "mock": false,
+      "http_status": 200,
+      "latency_ms": 234.6,
+      "ok": true,
+      "embedding_dim": 1024,
+      "embedding_nonzero": true
+    }
+  ],
+  "notes": [
+    "本报告仅证明技术可达与真实 HTTP 200（mock=false），不含任何明文 key（仅 sha256 前 12 位指纹）。",
+    "EXT-03 解锁仍需账号管理员 + 财务确认生产拟用 key 的额度/白名单、并签字确认不启用任何 401/402/403 欠费端点。"
+  ]
+}

@@ -50,6 +50,7 @@
 - **代码提交 C1**：`034d2967a86ee8eed594533ebeb8f7761895a227`（已推送 `origin/master`，CI run [`52446447476`](https://github.com/yigenfeng0707-netizen/zjl-ai-law-firm/actions/runs/52446447476) 6 项检查 `lint`/`unit-test`/`security-scan`/`integration-test`/`build`/`e2e` 全部 `success`）。
 - **代码与证据提交 C2**：`89ada7eb0f66b57bf09d5fda9ec80ce2efed9cdf`（已推送 `origin/master`，CI run [`52448504650`](https://github.com/yigenfeng0707-netizen/zjl-ai-law-firm/actions/runs/52448504650) 6 项检查全部 `success`；C2 本地全量单测 306 passed、覆盖率 84.09%、ruff 全过、ShellCheck v0.10.0 `-e SC2029` 退出码 0）。
 - **D0-08 提交链（如实披露，不隐去中间红灯）**：压测脚本与 `task_id` 功能代码在 `6bbdccb073802fb47807fa5ab0bd68d96fd61792` 落盘并挂载运行（该 SHA 开测时 tracked 工作区干净，实测 JSON `commit_sha` 即此值；其自身 CI run `52450884479` 中 unit-test 因新测试文件含字面量 `sk-ABCDEFGH...` 触发 D0-05 密钥卫生正则失败、e2e 出现 1 例下载超时）。修正测试字面量为运行时拼接后的提交 `592ac173008e5ec879b5855f968d694fb69d0b0f`（与 `6bbdccb` 的 `backend/`、`scripts/` 目录 `git diff` 为空，代码逐字节一致）CI run [`52451620078`](https://github.com/yigenfeng0707-netizen/zjl-ai-law-firm/actions/runs/52451620078) **6/6 全绿**；实测证据 JSON/MD 与 Markdown 模板微调、SOP 同步提交于 `bee65aa9613d778bd5f510076df27090160123e9`，CI run [`52454861514`](https://github.com/yigenfeng0707-netizen/zjl-ai-law-firm/actions/runs/52454861514) **6/6 全绿**（本地全量 311 passed、覆盖率 84.08%、ruff 全过）。压测结束后临时容器 `down -v` 全部清理（`remaining_containers=0`）、临时目录删除、报告 0 密钥泄漏。
+- **CI 稳定性修复（e2e 下载偶发超时，对应 D0-08 中披露的 `Page.expect_download: Timeout` flake）**：`frontend/src/api.ts` `downloadFile` 修复同步 `URL.revokeObjectURL` 导致浏览器尚未开始下载即丢失 blob 数据源的问题（改为 60s 延迟回收；`Content-Disposition` 解析兼容大小写 `filename*=UTF-8''` 与普通 `filename=`；接口失败透传 `detail` 错误信息）。`tests/e2e/test_main_flows_e2e.py` 新增 `expect_download_ok` 助手（45s 超时、校验 `failure()==None` 与文件非空、超时输出 alert/console/pageerror 诊断）与 `test_07_download_disposition_variants_and_error_surface`（覆盖 disposition 变体解析与 503 错误提示）。代码 commit `7b43b60`（PR #6）；本机 e2e 7 passed（58.60s），`npm run lint` 0 errors，ruff 通过。
 
 | 任务 | 代码/测试所在 commit SHA | 绑定全绿 CI run | 已归档证据文件（均在 `quality/reports/`，随 C2 commit `89ada7eb0f66b57bf09d5fda9ec80ce2efed9cdf` 入库） | 验收结论 |
 |---|---|---|---|---|
@@ -70,7 +71,7 @@
 |---|---|---|---|---|---|---|---|---|
 | `[!]` | D1-01 | **P0** | 生产 4C8G 升级与维护窗口审批（DS-05） | EXT-01 | EXT-01 证据齐全；旧 2C2G 机确认可作 staging 且已确认其与生产资源解耦方案 | `quality/reports/ext01_capacity_window.md`（附审批单索引） | 0.2d 协调 | R1-01 |
 | `[!]` | D1-02 | **P0** | 知识发布策略正式拍板（DS-02） | EXT-02 | 签字版《知识发布策略确认书》明确“官方 published + 法宝 draft（或逐条复核后发布）”，无歧义 | 签字 PDF 归档 `deliverables/` 并在任务备注登记路径 | 0.2d 协调 | R1-03 |
-| `[!]` | D1-03 | **P0** | 生产模型与 Embedding 账号额度/白名单核验（DS-02、DS-03） | EXT-03 | 真实探测脚本输出：拟用 LOW/MID/HIGH/EMBED 模型全部 HTTP 200；探测 JSON 输出写 `mock=false`；报告确认生产配置不会包含 401/402/欠费 403 端点 | `quality/reports/prod_llm_key_probe_<date>.json`（key 全打码） | 0.5d | R1-04、R4-03 |
+| `[!]` | D1-03 | **P0** | 生产模型与 Embedding 账号额度/白名单核验（DS-02、DS-03） | EXT-03 | 真实探测脚本输出：拟用 LOW/MID/HIGH/EMBED 模型全部 HTTP 200；探测 JSON 输出写 `mock=false`；报告确认生产配置不会包含 401/402/欠费 403 端点 | `quality/reports/prod_llm_key_probe_<date>.json`（key 全打码）；2027-01-01 已产出三份探测报告（技术探测完成，待 EXT-03 签字，见下方进展说明） | 0.5d | R1-04、R4-03 |
 | `[!]` | D1-04 | **P0** | 异地备份与审计锚定外置存储开通（DS-04、DS-05） | EXT-04 | rclone 测试上传下载远端文件 SHA256 一致；外置锚定目录与生产 DB 不在同一单机故障域 | `quality/reports/ext04_remote_storage_probe.md` | 0.5d | R1-07、R2-06 |
 | `[x]` | D1-05 | **P0** | GitHub `master` 分支保护强制 CI 6 项检查（DS-05 / OPS-04） | EXT-05（已解锁） | `gh api repos/<owner>/<repo>/branches/master/protection` 返回 JSON 显示 `required_status_checks.strict=true` 且 contexts 覆盖 `lint`、`unit-test`、`security-scan`、`integration-test`、`build`、`e2e`；在独立测试分支构造失败提交，验证 PR 合并按钮/merge API 被阻断（测试完删除测试分支） | `quality/reports/github_branch_protection.json` + 阻断截图/接口日志 | 0.5d | R1-08 |
 | `[!]` | D1-06 | **P0** | 真实案例来源授权与双标律师排期（DS-06） | EXT-06 | 数据授权书、匿名化第二复核人姓名/角色确认、≥2 名律师标注排期表三项齐全 | `quality/reports/ext06_data_auth_and_schedule.md`（敏感个人信息脱敏版入库） | 0.5d 协调 | R2-01、R2-02 |
@@ -86,6 +87,14 @@
 - **证据归档**：`quality/reports/github_branch_protection.json`（验收后实时配置导出）、`github_branch_protection_before_d1_05.json`、`github_branch_protection_probe.json`（`negative_pr_verified.passed=true`）、`github_branch_protection_api_log.json`、`github_branch_protection_d1_05_report.md`。
 - **证据入库与 CI 绑定**：证据与 TODO 更新 commit `d1c5e04`（PR #4，CI run `52551414269`：`lint`/`unit-test`/`security-scan`/`integration-test`/`e2e` 均 `success`、`build` 为 PR 事件 `skipped`），合并 commit `971979d`（`master` push CI run [`52552146113`](https://github.com/yigenfeng0707-netizen/zjl-ai-law-firm/actions/runs/52552146113) 6 项 job 全部 `success`）；`master` push CI run `52551029958`（`7143441`）亦 `success`。
 - **遗留边界**：阻断证据为 merge API 405 + `mergeable_state=blocked` 的接口级记录（未截浏览器 UI 截图）；`strict=true` 要求 PR 分支与 `master` 同步；`build` 在 PR 上为 `skipped`，若后续改 CI 触发条件须保持 6 个 required context 名称不变；自此 `master` 变更（含文档/证据）均须走 PR + 6 项检查通过。`G1` 仍为未通过（D1-01~04、06~08 未完成）。
+
+#### Wave 1 进行中任务（D1-03）技术探测进展（EXT-03 仍待账号管理员 + 财务签字，状态保持 `[!]`）
+
+- **探测脚本与单测**：`scripts/probe_prod_llm.py`（`--preset env|production-baseline`、`--require-200` 门禁退出码、`--out` 报告路径）；报告只写 key 的 sha256 前 12 位指纹，响应正文/错误片段统一脱敏，写盘前全文自检出现任一明文 key 即拒绝写盘；每条结果显式 `mock=false`。单测 `tests/unit/test_d1_03_llm_probe.py`（4 passed，覆盖脱敏、200 判定、退出码与基线目标）。
+- **基线探测（PASS）**：`quality/reports/prod_llm_key_probe_baseline_20270101.json` — 生产拟用基线 云知声 `u2-flash`(LOW, 962.4ms) / `u2-med`(MID, 825.4ms) / `u2`(HIGH, 1018.0ms) + 硅基流动 `BAAI/bge-m3`(EMBED, 1024 维非零向量, 98.9ms) 全部真实 HTTP 200、`mock=false`、返回非空正文；`/models` 可达（云知声 44 个模型、硅基流动 92 个模型）。
+- **当前本机 `.env` 探测（首轮 FAIL → 复测 PASS，如实披露）**：`prod_llm_key_probe_env_20270101.json` 首轮 MID（`discovery-api.intern-ai.org.cn` `deepseek-v4.1-flash-1017`）返回 HTTP 429 `rate_limit_exceeded`（`Channel rate limit reached for model`）；同配置约 4 分钟后复测 `prod_llm_key_probe_env_recheck_20270101.json` 四槽全部 200（`verdict=PASS`）。结论：该通道存在间歇性限流，不建议作为生产 MID 槽位；生产基线走云知声自研三档 + 硅基流动 `bge-m3`。
+- **未完成（EXT-03 未解锁，D1-03 保持 `[!]`）**：① 账号管理员 + 财务确认生产拟用 key 的额度/计费白名单并签字；② 书面确认生产配置不含 401/402/欠费 403 端点（`antdigital`/`minekuai` 失效端点已在 D0-03 从 `.env.example` 移除）；③ 本次为 2027-01-01 06:40 UTC 在 commit `d5558f5` 上的"生产候选"外部 HTTPS 探测（仅外部调用，不写库、不部署），非生产主机实测。
+- **CI 绑定**：脚本/单测/报告 commit 见下方证据入库记录（待回填 PR 与 CI run）。
 
 ---
 
