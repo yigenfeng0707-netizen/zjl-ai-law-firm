@@ -117,23 +117,49 @@ export const api = {
   put: <T = any>(path: string, data?: any) => req<T>('PUT', path, data),
 }
 
+// 从 Content-Disposition 解析文件名（兼容大小写、引号与普通 filename= 形式）
+export function filenameFromContentDisposition(cd: string, fallbackName = 'export.txt'): string {
+  const star = cd.match(/filename\*\s*=\s*utf-8''([^;]+)/i)
+  if (star) {
+    try {
+      const decoded = decodeURIComponent(star[1].trim().replace(/^"|"$/g, ''))
+      if (decoded) return decoded
+    } catch {
+      // 编码非法时继续尝试普通 filename= 或 fallbackName
+    }
+  }
+  const plain = cd.match(/filename\s*=\s*"([^"]+)"/i) || cd.match(/filename\s*=\s*([^;]+)/i)
+  const value = plain?.[1]?.trim()
+  return value || fallbackName
+}
+
 // 带 Cookie 鉴权的文件下载（导出终审文书等）
 export async function downloadFile(path: string, fallbackName = 'export.txt'): Promise<void> {
   const resp = await fetch(BASE + path, { method: 'GET', credentials: 'include' })
   if (!resp.ok) {
     const b = await resp.json().catch(() => ({} as any))
-    throw new ApiError(resp.status, (b as any)?.message || '下载失败', (b as any)?.code)
+    const detail = (b as any)?.detail
+    const msg =
+      (b as any)?.message ||
+      detail?.message ||
+      (typeof detail === 'string' ? detail : '') ||
+      '下载失败'
+    throw new ApiError(resp.status, msg, detail?.code || (b as any)?.code)
   }
   const blob = await resp.blob()
-  const cd = resp.headers.get('Content-Disposition') || ''
-  const m = cd.match(/filename\*=UTF-8''([^;]+)/)
-  const filename = m ? decodeURIComponent(m[1]) : fallbackName
+  const filename = filenameFromContentDisposition(resp.headers.get('Content-Disposition') || '', fallbackName)
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
   a.download = filename
+  a.rel = 'noopener'
+  a.style.display = 'none'
   document.body.appendChild(a)
-  a.click()
-  a.remove()
-  URL.revokeObjectURL(url)
+  try {
+    a.click()
+  } finally {
+    a.remove()
+    // 必须延迟回收 blob URL：同步 revoke 会让浏览器尚未开始下载就丢失数据源，导致偶发不触发 download 事件
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  }
 }

@@ -22,6 +22,7 @@ import httpx
 import pytest
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Page, expect, sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 pytestmark = pytest.mark.e2e
 
@@ -406,6 +407,40 @@ def login_ui(pg: Page, web: str, username: str, expected_suffix: str) -> None:
     expect(pg).to_have_url(re.compile(rf"{re.escape(expected_suffix)}(?:\?.*)?$"), timeout=20000)
 
 
+def expect_download_ok(pg: Page, trigger, timeout: int = 45000):
+    """等待真实浏览器下载并校验完整性；超时时带出页面 alert / console / pageerror，便于区分接口报错与浏览器未触发。"""
+    console_errors: list[str] = []
+    page_errors: list[str] = []
+
+    def _on_console(msg) -> None:
+        if msg.type == "error":
+            console_errors.append(msg.text)
+
+    def _on_pageerror(err) -> None:
+        page_errors.append(str(err))
+
+    pg.on("console", _on_console)
+    pg.on("pageerror", _on_pageerror)
+    try:
+        with pg.expect_download(timeout=timeout) as dl_info:
+            trigger()
+        dl = dl_info.value
+        failure = dl.failure()
+        assert failure is None, f"浏览器报告下载失败：{failure}（suggested={dl.suggested_filename}）"
+        saved = dl.path()
+        assert saved and Path(saved).stat().st_size > 0, "下载文件为空或不存在"
+        return dl
+    except PlaywrightTimeoutError as exc:
+        alerts = pg.locator('[role="alert"]').all_inner_texts()
+        raise AssertionError(
+            f"下载事件超时（{timeout}ms）：alerts={alerts!r}, "
+            f"console_errors={console_errors[-5:]!r}, page_errors={page_errors[-5:]!r}"
+        ) from exc
+    finally:
+        pg.remove_listener("console", _on_console)
+        pg.remove_listener("pageerror", _on_pageerror)
+
+
 class TestMainFlowsE2E:
     def test_01_auth_guard_login_keyboard_focus_and_logout(self, page, live_env):
         page.goto(f"{live_env['web']}/cases")
@@ -443,9 +478,9 @@ class TestMainFlowsE2E:
         card.locator("summary").click()
         expect(card).to_contain_text("Lease Contract")
 
-        with page.expect_download(timeout=20000) as dl:
-            card.get_by_role("button", name="下载原件").click()
-        assert dl.value.suggested_filename.endswith(".pdf")
+        dl = expect_download_ok(page, lambda: card.get_by_role("button", name="下载原件").click())
+        assert dl.suggested_filename.endswith(".pdf")
+        assert Path(dl.path()).read_bytes().startswith(b"%PDF")
 
         # 浏览器已登录会话下越权下载他人案件原件与访问他人内部详情
         other_dl = page.request.get(
@@ -489,9 +524,8 @@ class TestMainFlowsE2E:
         page.get_by_role("button", name="确认终审并绑定哈希").click()
         expect(page.get_by_text("终审哈希绑定有效")).to_be_visible(timeout=15000)
 
-        with page.expect_download(timeout=20000) as dl:
-            page.get_by_role("button", name="导出当前稿").click()
-        assert dl.value.suggested_filename.endswith(".txt")
+        dl = expect_download_ok(page, lambda: page.get_by_role("button", name="导出当前稿").click())
+        assert dl.suggested_filename.endswith(".txt")
 
     def test_04_notifications_unread_and_mark_all_read(self, page, live_env):
         login_ui(page, live_env["web"], "e2e_lawyer", "/cases")
@@ -520,10 +554,8 @@ class TestMainFlowsE2E:
         doc_row.get_by_role("button", name="在线查看").click()
         expect(page.locator('section[aria-label="终审文书预览"]')).to_contain_text(FINAL_BODY)
 
-        with page.expect_download(timeout=20000) as dl:
-            doc_row.get_by_role("button", name="下载", exact=True).click()
-        p = dl.value.path()
-        content = Path(p).read_text(encoding="utf-8")
+        dl = expect_download_ok(page, lambda: doc_row.get_by_role("button", name="下载", exact=True).click())
+        content = Path(dl.path()).read_text(encoding="utf-8")
         assert "终审正文" in content and "终审版本" in content
 
         expect(detail).to_contain_text("E2E律师服务费")
@@ -553,3 +585,54 @@ class TestMainFlowsE2E:
         expect(detail).to_contain_text("E2E 房屋租赁合同纠纷", timeout=20000)
         assert state["fails"] == 2, "应真实经历 2 次网络失败后重试成功"
         expect(page.get_by_role("alert")).to_have_count(0)
+
+    def test_07_download_disposition_variants_and_error_surface(self, page, live_env):
+        """覆盖 Content-Disposition 大小写/普通 filename 解析，以及接口失败时前端透传 detail 错误提示。"""
+        login_ui(page, live_env["web"], "e2e_lawyer", "/cases")
+        page.goto(f"{live_env['web']}/cases/{live_env['case_id']}/evidence")
+        expect(page.get_by_role("heading", name="案件材料上传入卷")).to_be_visible()
+
+        card = page.locator('[data-testid="evidence-card"]').filter(has_text="E2E 租赁合同 PDF").first
+        expect(card).to_be_visible(timeout=20000)
+        btn = card.get_by_role("button", name="下载原件")
+        state = {"mode": "lower_utf8"}
+        payload = b"%PDF-1.4 disposition variant payload"
+
+        def _mock_download(route):
+            mode = state["mode"]
+            if mode == "error":
+                route.fulfill(
+                    status=503,
+                    content_type="application/json",
+                    body=json.dumps({"detail": "MinIO 临时不可用-诊断探针"}),
+                )
+            elif mode == "lower_utf8":
+                route.fulfill(
+                    status=200,
+                    headers={"Content-Disposition": "attachment; filename*=utf-8''%E5%B0%8F%E5%86%99.pdf"},
+                    body=payload,
+                )
+            else:
+                route.fulfill(
+                    status=200,
+                    headers={"Content-Disposition": 'attachment; filename="plain_export.pdf"'},
+                    body=payload,
+                )
+
+        page.context.route("**/api/v1/cases/*/documents/*/download", _mock_download)
+        try:
+            dl1 = expect_download_ok(page, lambda: btn.click())
+            assert dl1.suggested_filename == "小写.pdf"
+            assert Path(dl1.path()).read_bytes() == payload
+
+            state["mode"] = "plain"
+            dl2 = expect_download_ok(page, lambda: btn.click())
+            assert dl2.suggested_filename == "plain_export.pdf"
+
+            state["mode"] = "error"
+            btn.click()
+            expect(page.locator('[role="alert"]').filter(has_text="MinIO 临时不可用-诊断探针")).to_be_visible(
+                timeout=10000
+            )
+        finally:
+            page.context.unroute("**/api/v1/cases/*/documents/*/download", _mock_download)
