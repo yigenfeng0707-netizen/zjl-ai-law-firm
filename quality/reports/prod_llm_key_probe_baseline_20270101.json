@@ -1,0 +1,98 @@
+{
+  "report_type": "prod_llm_key_probe",
+  "label": "recommended-unisound-bge-baseline",
+  "preset": "production-baseline",
+  "executed_at": "2027-01-01T06:40:33.277448+00:00",
+  "commit_sha": "d5558f548ad79b2328c5834a65a033477ffb6520",
+  "env_target": "production-candidate-api-probe (external HTTPS calls only, no DB write)",
+  "mock": false,
+  "verdict": "PASS",
+  "require_200_passed": true,
+  "failed_slots": [],
+  "chat_endpoints_models_probe": [
+    {
+      "base": "https://maas-api.unisound.com/v1",
+      "key_sha256_12": "6f1295beaf06",
+      "http_status": 200,
+      "model_count": 44,
+      "error_snippet": null
+    },
+    {
+      "base": "https://api.siliconflow.cn/v1",
+      "key_sha256_12": "d4c19ce27e91",
+      "http_status": 200,
+      "model_count": 92,
+      "error_snippet": null
+    }
+  ],
+  "results": [
+    {
+      "slot": "LOW",
+      "kind": "chat",
+      "base": "https://maas-api.unisound.com/v1",
+      "model": "u2-flash",
+      "key_sha256_12": "6f1295beaf06",
+      "mock": false,
+      "http_status": 200,
+      "latency_ms": 962.4,
+      "ok": true,
+      "content_preview": "正常",
+      "usage": {
+        "prompt_tokens": 60,
+        "completion_tokens": 25,
+        "total_tokens": 85
+      }
+    },
+    {
+      "slot": "MID",
+      "kind": "chat",
+      "base": "https://maas-api.unisound.com/v1",
+      "model": "u2-med",
+      "key_sha256_12": "6f1295beaf06",
+      "mock": false,
+      "http_status": 200,
+      "latency_ms": 825.4,
+      "ok": true,
+      "content_preview": "正常",
+      "usage": {
+        "prompt_tokens": 17,
+        "completion_tokens": 2,
+        "total_tokens": 19
+      }
+    },
+    {
+      "slot": "HIGH",
+      "kind": "chat",
+      "base": "https://maas-api.unisound.com/v1",
+      "model": "u2",
+      "key_sha256_12": "6f1295beaf06",
+      "mock": false,
+      "http_status": 200,
+      "latency_ms": 1018.0,
+      "ok": true,
+      "content_preview": "正常",
+      "usage": {
+        "prompt_tokens": 60,
+        "completion_tokens": 12,
+        "total_tokens": 72
+      }
+    },
+    {
+      "slot": "EMBED",
+      "kind": "embed",
+      "base": "https://api.siliconflow.cn/v1",
+      "model": "BAAI/bge-m3",
+      "key_sha256_12": "d4c19ce27e91",
+      "mock": false,
+      "http_status": 200,
+      "latency_ms": 98.9,
+      "ok": true,
+      "embedding_dim": 1024,
+      "embedding_nonzero": true
+    }
+  ],
+  "notes": [
+    "本报告仅证明技术可达与真实 HTTP 200（mock=false），不含任何明文 key（仅 sha256 前 12 位指纹）。",
+    "EXT-03 解锁仍需账号管理员 + 财务确认生产拟用 key 的额度/白名单、并签字确认不启用任何 401/402/403 欠费端点。"
+  ]
+}
